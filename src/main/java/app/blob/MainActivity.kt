@@ -77,18 +77,22 @@ fun loadTracks(c: Context): List<Track> {
 /** Волнистая «шестерёнка», как на референсе */
 class Blob(private val waves: Int = 9, private val depth: Float = .07f, private val turn: Float = 0f) : Shape {
     override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val p = Path()
-        val r = size.minDimension / 2
-        for (i in 0..180) {
-            val a = i / 180f * 2 * PI.toFloat()
-            val k = r * (1 - depth + depth * cos(waves * a))
-            val x = size.width / 2 + k * cos(a + turn)
-            val y = size.height / 2 + k * sin(a + turn)
-            if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
-        }
-        p.close()
+        val p = blobPath(size.width / 2, size.height / 2, size.minDimension / 2, waves, depth, turn)
         return Outline.Generic(p)
     }
+}
+
+fun blobPath(cx: Float, cy: Float, r: Float, waves: Int, depth: Float, turn: Float): Path {
+    val p = Path()
+    for (i in 0..180) {
+        val a = i / 180f * 2 * PI.toFloat()
+        val k = r * (1 - depth + depth * cos(waves * a))
+        val x = cx + k * cos(a + turn)
+        val y = cy + k * sin(a + turn)
+        if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+    }
+    p.close()
+    return p
 }
 
 fun Modifier.pressable(onClick: () -> Unit) = composed {
@@ -100,12 +104,17 @@ fun Modifier.pressable(onClick: () -> Unit) = composed {
     }
 }
 
+private val covers = object : android.util.LruCache<Uri, ImageBitmap>(32 * 1024) {
+    override fun sizeOf(key: Uri, value: ImageBitmap) = value.width * value.height * 4 / 1024
+}
+
 @Composable
 fun Art(uri: Uri?, modifier: Modifier) {
     val c = LocalContext.current
-    val img by produceState<ImageBitmap?>(null, uri) {
-        value = withContext(Dispatchers.IO) {
+    val img by produceState<ImageBitmap?>(uri?.let { covers.get(it) }, uri) {
+        value = uri?.let { covers.get(it) } ?: withContext(Dispatchers.IO) {
             runCatching { c.contentResolver.loadThumbnail(uri!!, Size(600, 600), null).asImageBitmap() }.getOrNull()
+                ?.also { covers.put(uri!!, it) }
         }
     }
     Box(modifier.background(Color(0xFF28303F)), Alignment.Center) {
@@ -175,6 +184,8 @@ class MainActivity : ComponentActivity() {
                         CompositionLocalProvider(LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = font)) { player?.let { App(it, tracks.orEmpty()) } }
                     }
                     if (Prefs.snow) Snow()
+                    var splash by remember { mutableStateOf(savedInstanceState == null) }
+                    if (splash) Splash(tracks.orEmpty()) { splash = false }
                 }
             }
         }
@@ -300,22 +311,12 @@ fun App(p: Player, tracks: List<Track>) {
 
         Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.clip(RoundedCornerShape(50)).hazeEffect(haze, glass).padding(6.dp)) {
-                listOf(Icons.Rounded.Home to "Главная", Icons.Rounded.LibraryMusic to "Медиатека",
-                    Icons.Rounded.Search to "Поиск").forEachIndexed { i, (icon, name) ->
-                    val bg by animateColorAsState(if (tab == i) Color(0xFF2F4670) else Color.Transparent, smooth(), label = "tab")
-                    Row(Modifier.pressable { tab = i }.clip(RoundedCornerShape(50)).background(bg)
-                        .animateContentSize(smooth()).padding(20.dp, 12.dp)) {
-                        Icon(icon, name, tint = Color.White)
-                        if (tab == i) Label(name, modifier = Modifier.padding(start = 8.dp))
-                    }
-                }
-            }
+            NavPill(tab, Modifier.clip(RoundedCornerShape(50)).hazeEffect(haze, glass)) { tab = it }
         }
 
         current?.let { NowPlaying(p, it, tracks, playing, version, full, Modifier.hazeEffect(haze, glass)) { o -> full = o } }
         AnimatedVisibility(settings, enter = slideInVertically(smooth()) { it / 8 } + appear(), exit = slideOutVertically(smooth(220)) { it / 10 } + vanish()) {
-            Settings(p, tracks, { profile = true }) { settings = false }
+            Settings(p, tracks, current, { profile = true }) { settings = false }
         }
         AnimatedVisibility(profile, enter = slideInVertically(smooth()) { it / 8 } + appear(), exit = slideOutVertically(smooth(220)) { it / 10 } + vanish()) {
             ProfilePage(tracks, { play(it, 0) }) { profile = false }

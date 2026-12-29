@@ -10,6 +10,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.Icon
+import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,30 +33,23 @@ import kotlin.math.*
 private val days = listOf("понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье")
 
 @Composable
-private fun Liquid(value: String, name: String, level: Float, color: Color, waves: Int, m: Modifier) {
-    val phase by rememberInfiniteTransition(label = "l").animateFloat(0f, 6.283f,
-        infiniteRepeatable(tween(3000, easing = LinearEasing)), label = "p")
-    val fill by animateFloatAsState(level.coerceIn(.15f, .85f), tween(1200), label = "f")
-    Column(m, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(Blob(waves, .09f)).background(Color(0xFF1F1F21)), Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                val y = size.height * (1 - fill)
-                val path = Path().apply {
-                    moveTo(0f, size.height)
-                    for (i in 0..30) lineTo(size.width * i / 30, y + sin(i / 5f + phase) * 4.dp.toPx())
-                    lineTo(size.width, size.height); close()
-                }
-                drawPath(path, color)
-            }
-            Label(value, 26, bold = true)
-        }
-        Label(name, 13, Color.LightGray, modifier = Modifier.padding(top = 6.dp))
-    }
+private fun Title(t: String) = androidx.compose.material3.Text(t, Modifier.padding(start = 6.dp, top = 24.dp, bottom = 12.dp),
+    Color.White, 22.sp, fontWeight = FontWeight.Bold, lineHeight = 28.sp)
+
+/** Блоки профиля выезжают по очереди */
+private fun Modifier.enter(order: Int) = composed {
+    val k = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { k.animateTo(1f, smooth(500, order * 70)) }
+    graphicsLayer { alpha = k.value; translationY = (1 - k.value) * 40.dp.toPx() }
 }
 
 @Composable
-private fun Title(t: String) = androidx.compose.material3.Text(t, Modifier.padding(top = 28.dp, bottom = 12.dp),
-    Color.White, 26.sp, fontWeight = FontWeight.Bold, lineHeight = 32.sp)
+private fun Stat(icon: ImageVector, value: String, name: String, m: Modifier) =
+    Column(m.clip(RoundedCornerShape(26.dp)).background(Card).padding(16.dp)) {
+        Icon(icon, null, Modifier.size(22.dp), Accent)
+        Label(value, 24, bold = true, modifier = Modifier.padding(top = 10.dp))
+        Label(name, 12, Color.Gray)
+    }
 
 @Composable
 fun ProfilePage(tracks: List<Track>, play: (List<Track>) -> Unit, close: () -> Unit) {
@@ -88,41 +84,65 @@ fun ProfilePage(tracks: List<Track>, play: (List<Track>) -> Unit, close: () -> U
                 editing = !editing; if (!editing) Me.rename(c, Me.name)
             }
         }
-        val spin by rememberInfiniteTransition(label = "o").animateFloat(0f, 6.283f,
-            infiniteRepeatable(tween(60000, easing = LinearEasing)), label = "a")
-        Box(Modifier.align(Alignment.CenterHorizontally).size(300.dp), Alignment.Center) {
-            Avatar(160, Modifier.clip(CircleShape).pressable(pick), CircleShape)
-            days.forEachIndexed { i, d ->
-                val a = i * 6.283f / 7 - 1.57f + spin
-                val s = 30 + 34 * (week[i].toFloat() / week[best].coerceAtLeast(1))
-                Box(Modifier.offset((cos(a) * 122).dp, (sin(a) * 122).dp).size(s.dp).clip(CircleShape)
-                    .background(if (i == best && total > 0) Accent else Color(0xFF475569)), Alignment.Center) {
-                    Label(d.take(1).uppercase(), 13, if (i == best && total > 0) Color.Black else Color.White, true)
+        val status = remember(tracks) { status(log, tracks) }
+        Column(Modifier.enter(0).padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(36.dp)).background(Color(0xFF19477E))
+            .padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            val turn by rememberInfiniteTransition(label = "ring").animateFloat(0f, 6.283f,
+                infiniteRepeatable(tween(24000, easing = LinearEasing)), label = "a")
+            Box(Modifier.size(172.dp), Alignment.Center) {
+                Box(Modifier.fillMaxSize().clip(Blob(10, .06f, turn)).background(Accent.copy(.35f)))
+                Avatar(140, Modifier.clip(CircleShape).pressable(pick), CircleShape)
+                Box(Modifier.align(Alignment.BottomEnd).size(44.dp).pressable(pick).clip(CircleShape).background(Plum), Alignment.Center) {
+                    Icon(Icons.Rounded.PhotoCamera, "Выбрать из галереи", Modifier.size(20.dp), Color.White)
+                }
+            }
+            Box(Modifier.padding(top = 14.dp)) {
+                if (editing) BasicTextField(Me.name, { Me.name = it }, singleLine = true, cursorBrush = SolidColor(Accent),
+                    textStyle = TextStyle(Color.White, 32.sp, FontWeight.Bold, textAlign = TextAlign.Center))
+                else Reveal(Me.name, 32, Color.White, true)
+            }
+            Box(Modifier.padding(top = 8.dp).clip(RoundedCornerShape(50)).background(Color.Black.copy(.3f)).padding(16.dp, 7.dp)) {
+                Reveal(status.title, 15, Accent, true)
+            }
+            androidx.compose.material3.Text(status.reason, Modifier.padding(top = 10.dp), Color.White.copy(.75f), 13.sp,
+                textAlign = TextAlign.Center)
+            if (total < 30 * 60000L) Box(Modifier.padding(top = 12.dp).fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
+                .background(Color.Black.copy(.3f))) {
+                Box(Modifier.fillMaxWidth((total / (30 * 60000f)).coerceIn(.02f, 1f)).fillMaxHeight().background(Accent))
+            }
+        }
+
+        Column(Modifier.enter(1).padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(Card).padding(20.dp)) {
+            Label("Неделя", 18, bold = true)
+            Label(if (total < 60000) "Включи музыку, и столбики оживут"
+                else "Чаще всего: ${days[best]}, ${week[best] * 100 / total} % прослушивания", 13, Color.Gray)
+            val grow = remember { Animatable(0f) }
+            LaunchedEffect(Unit) { grow.animateTo(1f, smooth(800, 200)) }
+            Row(Modifier.padding(top = 16.dp).fillMaxWidth().height(116.dp), Arrangement.spacedBy(8.dp), Alignment.Bottom) {
+                listOf("пн", "вт", "ср", "чт", "пт", "сб", "вс").forEachIndexed { i, d ->
+                    val part = week[i].toFloat() / week[best].coerceAtLeast(1)
+                    Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.Bottom, Alignment.CenterHorizontally) {
+                        Box(Modifier.fillMaxWidth().height((12 + 80 * part * grow.value).dp).clip(RoundedCornerShape(50))
+                            .background(if (i == best && total >= 60000) Accent else Color(0xFF323A48)))
+                        Label(d, 12, Color.Gray, modifier = Modifier.padding(top = 6.dp))
+                    }
                 }
             }
         }
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (editing) BasicTextField(Me.name, { Me.name = it }, singleLine = true, cursorBrush = SolidColor(Accent),
-                textStyle = TextStyle(Color.White, 36.sp, FontWeight.Bold, textAlign = TextAlign.Center))
-            else Reveal(Me.name, 40, Color.White, true)
-            val status = remember(tracks) { status(log, tracks) }
-            Reveal(status.title, 16, Color.LightGray)
-            if (total > 0) {
-                Label("Ваш день: ${days[best]}", 20, Accent, true)
-                Label("${week[best] / 60000} мин, ${week[best] * 100 / total} % прослушивания", 14, Color.Gray)
-            } else Label("Включи музыку, и тут появится статистика", 14, Color.Gray)
-        }
-        Title("За всё время")
-        val cells = listOf(
-            Triple("%.1f ч".format(total / 3600000f), "Время", total / 36000000f),
-            Triple("${log.filter { it.plays > 0 }.map { it.uri }.distinct().size}", "Песни", repeats.size / 5f),
-            Triple("${artists.size}", "Исполнители", artists.size / 25f),
-            Triple("${dates.size}", "Дни", dates.size / 30f),
-            Triple("$current", "Серия", current / 7f), Triple("$longest", "Лучшая серия", longest / 14f))
-        cells.chunked(3).forEachIndexed { r, row ->
-            Row(Modifier.padding(bottom = 14.dp), Arrangement.spacedBy(10.dp)) {
-                row.forEachIndexed { i, (v, n, level) ->
-                    Liquid(v, n, level, listOf(Color(0xFF19477E), Plum, Color(0xFF3D4656))[(i + r) % 3], 8 - (i + r * 2) % 4, Modifier.weight(1f))
+
+        Column(Modifier.enter(2)) {
+            Title("За всё время")
+            val songs = log.filter { it.plays > 0 }.map { it.uri }.distinct().size
+            val cells = listOf(
+                Triple(Icons.Rounded.Schedule, if (total < 3600000) "${total / 60000} мин" else "%.1f ч".format(total / 3600000f), "Время"),
+                Triple(Icons.Rounded.MusicNote, "$songs", "Песни"),
+                Triple(Icons.Rounded.Person, "${artists.size}", "Артисты"),
+                Triple(Icons.Rounded.CalendarToday, "${dates.size}", "Дни"),
+                Triple(Icons.Rounded.Bolt, "$current", "Серия"),
+                Triple(Icons.Rounded.EmojiEvents, "$longest", "Рекорд"))
+            cells.chunked(3).forEach { row ->
+                Row(Modifier.padding(bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
+                    row.forEach { (icon, value, label) -> Stat(icon, value, label, Modifier.weight(1f)) }
                 }
             }
         }
