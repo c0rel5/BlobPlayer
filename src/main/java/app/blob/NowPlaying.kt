@@ -1,0 +1,172 @@
+@file:OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+
+package app.blob
+
+import android.os.Build
+import android.content.Context
+import android.media.*
+import android.net.Uri
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.Player
+import kotlinx.coroutines.*
+import kotlin.math.abs
+
+private val morph = BoundsTransform { _, _ -> spring(.78f, 280f) }
+
+@Composable
+fun NowPlaying(p: Player, t: Track, tracks: List<Track>, playing: Boolean, version: Int, open: Boolean,
+               glass: Modifier, setOpen: (Boolean) -> Unit) {
+    var page by remember { mutableIntStateOf(0) } // 0 плеер, 1 очередь, 2 текст
+    var pos by remember { mutableLongStateOf(0) }
+    LaunchedEffect(t, version) { while (true) { pos = p.currentPosition; delay(200) } }
+    val dur = p.duration.coerceAtLeast(1)
+    val scope = rememberCoroutineScope()
+    val dx = remember { Animatable(0f) }
+    val dy = remember { Animatable(0f) }
+    fun toggle() { if (p.isPlaying) p.pause() else p.play() }
+    BackHandler(open) { if (page != 0) page = 0 else setOpen(false) }
+
+    SharedTransitionLayout(Modifier.fillMaxSize()) {
+        AnimatedContent(if (open) page else -1, label = "player",
+            transitionSpec = { fadeIn(tween(350)) togetherWith fadeOut(tween(250)) }) { s ->
+            @Composable fun key(k: String) = Modifier.sharedBounds(rememberSharedContentState(k), this@AnimatedContent,
+                boundsTransform = morph, resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds)
+            @Composable fun play(m: Modifier) = Box(key("play").then(m).bouncy { toggle() }
+                .clip(RoundedCornerShape(if (playing) 24.dp else 40.dp)).background(Accent), Alignment.Center) {
+                AnimatedContent(playing, label = "icon", transitionSpec = { scaleIn() + fadeIn() togetherWith scaleOut() + fadeOut() }) {
+                    Icon(if (it) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Color(0xFF0A2F55))
+                }
+            }
+            if (s < 0) Box(Modifier.fillMaxSize().navigationBarsPadding().padding(10.dp, 0.dp, 10.dp, 86.dp), Alignment.BottomCenter) {
+                Row(key("box").fillMaxWidth().bouncy { setOpen(true) }.clip(RoundedCornerShape(30.dp)).then(glass).padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Art(t.uri, key("art").size(50.dp).clip(RoundedCornerShape(16.dp)))
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Label(t.title, bold = true); Label(t.artist, 12, Color.LightGray)
+                    }
+                    play(Modifier.size(58.dp, 46.dp))
+                    Btn(Icons.Rounded.SkipNext, Modifier.padding(start = 6.dp).size(46.dp)) { p.seekToNext() }
+                }
+            } else Box(key("box").fillMaxSize().graphicsLayer {
+                translationY = dy.value; val k = 1f - dy.value / 6000f; scaleX = k; scaleY = k
+            }.clip(RoundedCornerShape(36.dp)).background(Color.Black).pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onDragEnd = { if (dy.value > 260) setOpen(false); scope.launch { dy.animateTo(0f, spring(.7f, 300f)) } }
+                ) { _, d -> scope.launch { dy.snapTo((dy.value + d).coerceAtLeast(0f)) } }
+            }) {
+                if (Build.VERSION.SDK_INT >= 31) Crossfade(t.uri, animationSpec = tween(800), label = "bg") {
+                    Art(it, Modifier.fillMaxSize().scale(1.4f).blur(100.dp).alpha(.5f))
+                }
+                Column(Modifier.fillMaxSize().systemBarsPadding().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (s == 0) {
+                        Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
+                            val breathe by animateFloatAsState(if (playing) 1f else .82f, spring(.45f, 200f), label = "c")
+                            Art(t.uri, key("art").fillMaxWidth(if (Prefs.fullCover) 1f else Prefs.cover).aspectRatio(1f)
+                                .graphicsLayer {
+                                    translationX = dx.value; rotationZ = dx.value / 60f
+                                    scaleX = breathe; scaleY = breathe
+                                    shadowElevation = 60f; shape = RoundedCornerShape(36.dp); clip = true
+                                }.pointerInput(t) {
+                                    detectHorizontalDragGestures(onDragEnd = {
+                                        scope.launch {
+                                            val dir = if (dx.value < 0) -1f else 1f
+                                            if (abs(dx.value) > size.width * .22f) {
+                                                dx.animateTo(dir * size.width * 1.3f, tween(180))
+                                                if (dir < 0) p.seekToNext() else p.seekToPreviousMediaItem()
+                                                dx.snapTo(-dir * size.width * 1.3f)
+                                            }
+                                            dx.animateTo(0f, spring(.65f, 250f))
+                                        }
+                                    }) { _, d -> scope.launch { dx.snapTo(dx.value + d) } }
+                                })
+                        }
+                        AnimatedContent(t, label = "title", modifier = Modifier.fillMaxWidth(),
+                            transitionSpec = { slideInHorizontally { it / 3 } + fadeIn() togetherWith slideOutHorizontally { -it / 3 } + fadeOut() }) {
+                            Column(Modifier.fillMaxWidth()) { Label(it.title, 28, bold = true); Label(it.artist, 17, Color.White.copy(.6f)) }
+                        }
+                    } else {
+                        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Art(t.uri, key("art").size(68.dp).clip(Blob(8, .05f)))
+                            Column(Modifier.padding(start = 14.dp)) { Label(t.title, 20, bold = true); Label(t.artist, 14, Color.LightGray) }
+                        }
+                        if (s == 2) LyricsView(p, t, Modifier.weight(1f).fillMaxWidth())
+                        else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            items(p.mediaItemCount) { i ->
+                                val n = tracks.find { it.uri.toString() == p.getMediaItemAt(i).mediaId }
+                                if (n != null) TrackRow(n, i == p.currentMediaItemIndex, Modifier) { p.seekTo(i, 0) }
+                            }
+                        }
+                    }
+                    Seek(pos.toFloat() / dur, playing) { p.seekTo((it * dur).toLong()); pos = p.currentPosition }
+                    val c = LocalContext.current
+                    val format by produceState("", t) { value = withContext(Dispatchers.IO) { format(c, t.uri) } }
+                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        Label(time(pos), 13, Color.Gray)
+                        Box(Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(.08f)).padding(16.dp, 8.dp)) { Label(format, 13, Color.LightGray) }
+                        Label(time(if (dur > 1) dur else 0), 13, Color.Gray)
+                    }
+                    Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
+                        Btn(Icons.Rounded.SkipPrevious, Modifier.weight(1f).height(72.dp), Color.White.copy(.12f)) { p.seekToPrevious() }
+                        play(Modifier.weight(1.5f).height(72.dp))
+                        Btn(Icons.Rounded.SkipNext, Modifier.weight(1f).height(72.dp), Color.White.copy(.12f)) { p.seekToNext() }
+                    }
+                    Volume()
+                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                        val off = Color.White.copy(.12f)
+                        @Composable fun key(icon: ImageVector, on: Boolean, click: () -> Unit) =
+                            Btn(icon, Modifier.size(58.dp, 50.dp), if (on) Accent else off, if (on) Color(0xFF0A2F55) else Color.White, click)
+                        key(Icons.Rounded.FormatQuote, s == 2) { page = if (s == 2) 0 else 2 }
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            key(Icons.Rounded.Shuffle, p.shuffleModeEnabled) { p.shuffleModeEnabled = !p.shuffleModeEnabled }
+                            key(Icons.Rounded.Repeat, p.repeatMode != Player.REPEAT_MODE_OFF) {
+                                p.repeatMode = if (p.repeatMode == Player.REPEAT_MODE_OFF) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
+                            }
+                        }
+                        key(Icons.Rounded.QueueMusic, s == 1) { page = if (s == 1) 0 else 1 }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun format(c: Context, u: Uri): String = runCatching {
+    val x = MediaExtractor()
+    try {
+        x.setDataSource(c, u, null); val f = x.getTrackFormat(0)
+        f.getString(MediaFormat.KEY_MIME)!!.substringAfter('/').uppercase() + " · " + f.getInteger(MediaFormat.KEY_SAMPLE_RATE) / 1000f + " kHz"
+    } finally { x.release() }
+}.getOrDefault("")
+
+@Composable
+private fun Volume() {
+    val am = LocalContext.current.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).toFloat()
+    var v by remember { mutableFloatStateOf(am.getStreamVolume(AudioManager.STREAM_MUSIC) / max) }
+    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.VolumeDown, null, tint = Color.Gray)
+        Box(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Seek(v, false) { v = it.coerceIn(0f, 1f); am.setStreamVolume(AudioManager.STREAM_MUSIC, (v * max).toInt(), 0) }
+        }
+        Icon(Icons.Rounded.VolumeUp, null, tint = Color.Gray)
+    }
+}

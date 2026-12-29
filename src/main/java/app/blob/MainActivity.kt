@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+@file:OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class, androidx.compose.ui.text.ExperimentalTextApi::class)
 
 package app.blob
 
@@ -43,7 +43,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.core.content.ContextCompat
@@ -59,16 +59,17 @@ val Accent = Color(0xFFA8C7FF)
 val Card = Color(0xFF151517)
 val Plum = Color(0xFF563E5C)
 
-data class Track(val uri: Uri, val title: String, val artist: String)
+data class Track(val uri: Uri, val title: String, val artist: String, val album: String, val duration: Long)
 
 fun loadTracks(c: Context): List<Track> {
     val base = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-    val cols = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST)
+    val cols = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,
+        MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.DURATION)
     return c.contentResolver.query(base, cols, "${MediaStore.Audio.Media.IS_MUSIC}!=0", null,
         "${MediaStore.Audio.Media.DATE_ADDED} DESC")?.use { q ->
         buildList {
             while (q.moveToNext()) add(Track(ContentUris.withAppendedId(base, q.getLong(0)),
-                q.getString(1) ?: "Без названия", q.getString(2) ?: "Неизвестен"))
+                q.getString(1) ?: "Без названия", q.getString(2) ?: "Неизвестен", q.getString(3) ?: "", q.getLong(4)))
         }
     } ?: emptyList()
 }
@@ -131,7 +132,7 @@ fun Snow() {
     Canvas(Modifier.fillMaxSize()) {
         dots.forEach { (x, y, z) ->
             val speed = if (z > .5f) 2 else 1
-            drawCircle(Color.White.copy(.25f + z * .5f), 1.5f + z * 3f,
+            drawCircle(Color.White.copy(.15f + z * .3f), 1.5f + z * 3f,
                 Offset((x + .02f * sin((t * 6 + z) * 2 * PI.toFloat())) * size.width, (y + t * speed) % 1f * size.height))
         }
     }
@@ -147,6 +148,12 @@ class MainActivity : ComponentActivity() {
         val future = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlayerService::class.java))).buildAsync()
         future.addListener({ player = future.get() }, ContextCompat.getMainExecutor(this))
         setContent {
+            LaunchedEffect(Prefs.hideBar) {
+                val bars = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                bars.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                val top = androidx.core.view.WindowInsetsCompat.Type.statusBars()
+                if (Prefs.hideBar) bars.hide(top) else bars.show(top)
+            }
             MaterialTheme(darkColorScheme(primary = Accent, background = Color.Black)) {
                 var tracks by remember { mutableStateOf<List<Track>?>(null) }
                 val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
@@ -158,8 +165,13 @@ class MainActivity : ComponentActivity() {
                 }
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
                     val d = androidx.compose.ui.platform.LocalDensity.current
+                    val font = remember {
+                        if (assets.list("")?.contains("font.ttf") == true) FontFamily(listOf(400, 700).map {
+                            Font("font.ttf", assets, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it)))
+                        }) else FontFamily.Default
+                    }
                     CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides Density(d.density * Prefs.ui, d.fontScale)) {
-                        player?.let { App(it, tracks.orEmpty()) }
+                        CompositionLocalProvider(LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = font)) { player?.let { App(it, tracks.orEmpty()) } }
                     }
                     if (Prefs.snow) Snow()
                 }
@@ -191,6 +203,8 @@ fun App(p: Player, tracks: List<Track>) {
     var full by remember { mutableStateOf(false) }
     var tab by remember { mutableIntStateOf(0) }
     var settings by remember { mutableStateOf(false) }
+    var profile by remember { mutableStateOf(false) }
+    var album by remember { mutableStateOf<String?>(null) }
     var detail by remember { mutableStateOf<Pair<List<Track>, Int>?>(null) }
     var query by remember { mutableStateOf("") }
     val haze = remember { HazeState() }
@@ -233,6 +247,16 @@ fun App(p: Player, tracks: List<Track>) {
                 Box(Modifier.padding(vertical = 8.dp).bouncy { play(tracks.shuffled(), 0) }
                     .clip(RoundedCornerShape(50)).background(Plum).padding(20.dp, 12.dp)) { Label("Перемешать медиатеку") }
             }
+            if (tab == 0) item {
+                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(tracks.filter { it.album.isNotBlank() }.distinctBy { it.album }) { t ->
+                        Column(Modifier.width(150.dp).bouncy { album = t.album }) {
+                            Art(t.uri, Modifier.size(150.dp).clip(RoundedCornerShape(24.dp)))
+                            Label(t.album, bold = true); Label(t.artist, 12, Color.Gray)
+                        }
+                    }
+                }
+            }
             if (tab == 2) item {
                 BasicTextField(query, { query = it }, singleLine = true, textStyle = TextStyle(Color.White, 18.sp),
                     cursorBrush = SolidColor(Accent),
@@ -262,27 +286,19 @@ fun App(p: Player, tracks: List<Track>) {
         Label(listOf("Главная", "Медиатека", "Поиск")[tab], 28, bold = true,
             modifier = Modifier.statusBarsPadding().padding(20.dp, 10.dp))
         Btn(Icons.Rounded.Settings, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp, 6.dp).size(48.dp)) { settings = true }
+        Btn(Icons.Rounded.Person, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 6.dp, end = 68.dp).size(48.dp)) { profile = true }
+        album?.let { name ->
+            val songs = tracks.filter { it.album == name }
+            if (songs.isNotEmpty()) AlbumPage(songs, Modifier.hazeSource(haze), { i, mix -> p.shuffleModeEnabled = mix; play(songs, i) }) { album = null }
+        }
         AnimatedVisibility(detail != null, enter = fadeIn() + scaleIn(spring(.75f, 300f), .8f), exit = fadeOut() + scaleOut(targetScale = .9f)) {
             var last by remember { mutableStateOf(detail) }
             if (detail != null) last = detail
-            last?.let { (list, i) -> Detail(p, list, i, { play(list, it) }) { detail = null } }
+            last?.let { (list, i) -> Detail(p, list, i, Modifier.hazeSource(haze), { play(list, it) }) { detail = null } }
         }
 
         Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            AnimatedVisibility(current != null, enter = slideInVertically { it } + fadeIn()) {
-                Row(Modifier.fillMaxWidth().bouncy { full = true }.clip(RoundedCornerShape(28.dp))
-                    .hazeEffect(haze, glass).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Art(current?.uri, Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)))
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Label(current?.title.orEmpty(), bold = true); Label(current?.artist.orEmpty(), 12, Color.LightGray)
-                    }
-                    Btn(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, Modifier.size(56.dp, 44.dp),
-                        Color.White, Color.Black) { toggle() }
-                    Spacer(Modifier.width(6.dp))
-                    Btn(Icons.Rounded.SkipNext, Modifier.size(44.dp)) { p.seekToNext() }
-                }
-            }
             Row(Modifier.clip(RoundedCornerShape(50)).hazeEffect(haze, glass).padding(6.dp)) {
                 listOf(Icons.Rounded.Home to "Главная", Icons.Rounded.LibraryMusic to "Медиатека",
                     Icons.Rounded.Search to "Поиск").forEachIndexed { i, (icon, name) ->
@@ -296,11 +312,11 @@ fun App(p: Player, tracks: List<Track>) {
             }
         }
 
-        AnimatedVisibility(full && current != null,
-            enter = slideInVertically(spring(.8f, 300f)) { it }, exit = slideOutVertically { it }) {
-            current?.let { FullPlayer(p, it, tracks, playing, version, ::toggle) { full = false } }
-        }
+        current?.let { NowPlaying(p, it, tracks, playing, version, full, Modifier.hazeEffect(haze, glass)) { o -> full = o } }
         if (settings) Settings(p) { settings = false }
+        AnimatedVisibility(profile, enter = slideInVertically(spring(.8f, 300f)) { it / 3 } + fadeIn(), exit = fadeOut()) {
+            ProfilePage(tracks, { play(it, 0) }) { profile = false }
+        }
     }
 }
 
@@ -317,10 +333,13 @@ fun TrackRow(t: Track, active: Boolean, modifier: Modifier, onArt: (() -> Unit)?
 }
 
 @Composable
-fun Seek(value: Float, onSeek: (Float) -> Unit) {
+fun Seek(value: Float, wavy: Boolean, onSeek: (Float) -> Unit) {
     var drag by remember { mutableStateOf<Float?>(null) }
     val seek by rememberUpdatedState(onSeek)
-    Canvas(Modifier.fillMaxWidth().height(32.dp)
+    val phase by rememberInfiniteTransition(label = "wv").animateFloat(0f, 2 * PI.toFloat(),
+        infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "p")
+    val amp by animateFloatAsState(if (wavy) 1f else 0f, label = "amp")
+    Canvas(Modifier.fillMaxWidth().height(36.dp)
         .pointerInput(Unit) { detectTapGestures { seek(it.x / size.width) } }
         .pointerInput(Unit) {
             detectHorizontalDragGestures(
@@ -329,76 +348,19 @@ fun Seek(value: Float, onSeek: (Float) -> Unit) {
         }) {
         val x = size.width * (drag ?: value).coerceIn(0f, 1f)
         val y = size.height / 2
-        drawLine(Color.White.copy(.3f), Offset(x, y), Offset(size.width, y), 5.dp.toPx(), StrokeCap.Round)
-        drawLine(Color.White, Offset(0f, y), Offset(x, y), 5.dp.toPx(), StrokeCap.Round)
-        drawLine(Color.White, Offset(x, 4f), Offset(x, size.height - 4f), 4.dp.toPx(), StrokeCap.Round)
+        val gap = 10.dp.toPx()
+        if (x + gap < size.width) drawLine(Color(0xFF3D4656), Offset(x + gap, y), Offset(size.width, y), 5.dp.toPx(), StrokeCap.Round)
+        val path = Path()
+        var px = 0f
+        while (px <= (x - gap).coerceAtLeast(0f)) {
+            val py = y + sin(px / 9.dp.toPx() - phase) * 3.dp.toPx() * amp
+            if (px == 0f) path.moveTo(px, py) else path.lineTo(px, py)
+            px += 3f
+        }
+        drawPath(path, Accent, style = androidx.compose.ui.graphics.drawscope.Stroke(5.dp.toPx(), cap = StrokeCap.Round))
+        drawLine(Accent, Offset(x, 4f), Offset(x, size.height - 4f), 4.dp.toPx(), StrokeCap.Round)
     }
 }
 
 fun time(ms: Long) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
 
-@Composable
-fun FullPlayer(p: Player, t: Track, tracks: List<Track>, playing: Boolean, version: Int, toggle: () -> Unit, close: () -> Unit) {
-    var queue by remember { mutableStateOf(false) }
-    var pos by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(t, version) { while (true) { pos = p.currentPosition; delay(250) } }
-    BackHandler { if (queue) queue = false else close() }
-    val dur = p.duration.coerceAtLeast(1)
-
-    Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures { } }) {
-        // размытая обложка на фоне (Android 12+)
-        if (Build.VERSION.SDK_INT >= 31) Art(t.uri, Modifier.fillMaxSize().blur(90.dp).alpha(.4f))
-        SharedTransitionLayout(Modifier.fillMaxSize().systemBarsPadding().padding(20.dp)) {
-            AnimatedContent(queue, label = "queue") { q ->
-                val cover = Modifier.sharedElement(rememberSharedContentState("cover"), this@AnimatedContent)
-                if (q) Column {
-                    Row(Modifier.fillMaxWidth().bouncy { queue = false }.clip(RoundedCornerShape(36.dp))
-                        .background(Color(0xFFD6D6DA)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Art(t.uri, cover.size(72.dp).clip(Blob(8, .05f)))
-                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                            Label(t.title, 18, Color.Black, true); Label(t.artist, 13, Color.DarkGray)
-                        }
-                        Btn(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, Modifier.size(52.dp), Color.White, Color.Black, toggle)
-                    }
-                    Label("Далее", 24, bold = true, modifier = Modifier.padding(vertical = 16.dp))
-                    val next = (p.currentMediaItemIndex + 1 until p.mediaItemCount).toList()
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        itemsIndexed(next) { _, i ->
-                            val n = tracks.find { it.uri.toString() == p.getMediaItemAt(i).mediaId }
-                            if (n != null) TrackRow(n, false, Modifier) { p.seekTo(i, 0) }
-                        }
-                    }
-                } else Column(Modifier.fillMaxSize(), Arrangement.SpaceEvenly, Alignment.CenterHorizontally) {
-                    Btn(Icons.Rounded.KeyboardArrowDown, Modifier.align(Alignment.Start).size(44.dp), onClick = close)
-                    val s by animateFloatAsState(if (playing) 1f else .86f, spring(.45f, 250f), label = "cover")
-                    Art(t.uri, cover.fillMaxWidth(if (Prefs.fullCover) 1f else Prefs.cover).aspectRatio(if (Prefs.fullCover) .85f else 1f).scale(s).clip(RoundedCornerShape(if (Prefs.fullCover) 8.dp else 36.dp)))
-                    Column(Modifier.fillMaxWidth()) { Label(t.title, 26, bold = true); Label(t.artist, 16, Color.LightGray) }
-                    Column {
-                        Seek(pos.toFloat() / dur) { p.seekTo((it * dur).toLong()); pos = p.currentPosition }
-                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                            Label(time(pos), 12, Color.Gray); Label(time(dur.takeIf { it > 1 } ?: 0), 12, Color.Gray)
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                        Btn(Icons.Rounded.SkipPrevious, Modifier.weight(1f).height(68.dp)) { p.seekToPrevious() }
-                        val w by animateFloatAsState(if (playing) 1.3f else 1.7f, spring(.5f, 300f), label = "w")
-                        val r by animateDpAsState(if (playing) 22.dp else 40.dp, label = "r")
-                        Box(Modifier.weight(w).height(68.dp).bouncy(toggle).clip(RoundedCornerShape(r)).background(Color.White), Alignment.Center) {
-                            Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, Modifier.size(34.dp), Color.Black)
-                        }
-                        Btn(Icons.Rounded.SkipNext, Modifier.weight(1f).height(68.dp)) { p.seekToNext() }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        val sh = p.shuffleModeEnabled
-                        val rep = p.repeatMode != Player.REPEAT_MODE_OFF
-                        Btn(Icons.Rounded.Shuffle, Modifier.size(56.dp, 46.dp), if (sh) Accent else Card, if (sh) Color.Black else Color.White) { p.shuffleModeEnabled = !sh }
-                        Btn(Icons.Rounded.Repeat, Modifier.size(56.dp, 46.dp), if (rep) Accent else Card, if (rep) Color.Black else Color.White) {
-                            p.repeatMode = if (rep) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ALL
-                        }
-                        Btn(Icons.Rounded.QueueMusic, Modifier.size(56.dp, 46.dp)) { queue = true }
-                    }
-                }
-            }
-        }
-    }
-}

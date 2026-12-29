@@ -19,6 +19,12 @@ class PlayerService : MediaSessionService() {
         val id = (getSystemService(AUDIO_SERVICE) as android.media.AudioManager).generateAudioSessionId()
         player.audioSessionId = id
         Fx.eq = runCatching { android.media.audiofx.Equalizer(0, id).apply { enabled = true } }.getOrNull()
+        player.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+                commit(player.isPlaying); id = item?.mediaId; heard = 0; counted = false
+            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) = commit(isPlaying)
+        })
         session = MediaSession.Builder(this, player).setCallback(object : MediaSession.Callback {
             override fun onAddMediaItems(
                 s: MediaSession, c: MediaSession.ControllerInfo, items: MutableList<MediaItem>
@@ -26,9 +32,28 @@ class PlayerService : MediaSessionService() {
         }).build()
     }
 
+    private var id: String? = null
+    private var since = 0L
+    private var heard = 0L
+    private var counted = false
+
+    private fun commit(playing: Boolean) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val track = id
+        if (track != null && since > 0) {
+            val ms = now - since
+            heard += ms
+            val play = !counted && heard >= 20000
+            if (play) counted = true
+            Stats.add(this, track, ms, if (play) 1 else 0)
+        }
+        since = if (playing) now else 0
+    }
+
     override fun onGetSession(info: MediaSession.ControllerInfo) = session
 
     override fun onDestroy() {
+        commit(false)
         Fx.eq?.release(); Fx.eq = null
         session?.run { player.release(); release() }
         session = null
