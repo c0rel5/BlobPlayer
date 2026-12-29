@@ -3,6 +3,7 @@ package app.blob
 import android.os.Build
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -58,12 +59,16 @@ fun LyricsView(p: Player, t: Track, modifier: Modifier) {
     val synced = list[0].at >= 0
     val now = if (synced) list.indexOfLast { it.at <= pos }.coerceAtLeast(0) else -1
     val state = rememberLazyListState()
-    LaunchedEffect(now) { if (now >= 0) state.animateScrollToItem(now, -160) }
+    LaunchedEffect(now) {
+        if (now < 0) return@LaunchedEffect
+        val item = state.layoutInfo.visibleItemsInfo.find { it.index == now }
+        if (item != null) state.animateScrollBy(item.offset - 160f, smooth(500)) else state.scrollToItem(now, -160)
+    }
     LazyColumn(modifier, state, PaddingValues(vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
         itemsIndexed(list) { i, line ->
             val active = i == now || !synced
-            val scale by animateFloatAsState(if (active) 1f else .92f, label = "s")
-            val soft by animateDpAsState(if (active) 0.dp else (kotlin.math.abs(i - now).coerceAtMost(4)).dp, label = "b")
+            val scale by animateFloatAsState(if (active) 1f else .92f, smooth(), label = "s")
+            val soft by animateDpAsState(if (active) 0.dp else (kotlin.math.abs(i - now).coerceAtMost(4)).dp, smooth(), label = "b")
             val end = list.getOrNull(i + 1)?.at ?: (line.at + 4000)
             val done = if (!synced) line.text.length else if (i != now) 0
             else (line.text.length * ((pos - line.at) / ((end - line.at) * .9f))).toInt().coerceIn(0, line.text.length)
@@ -72,7 +77,7 @@ fun LyricsView(p: Player, t: Track, modifier: Modifier) {
                 withStyle(SpanStyle(Color.White.copy(.3f))) { append(line.text.drop(done)) }
             }, Modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale; transformOrigin = TransformOrigin(0f, .5f) }
                 .then(if (Build.VERSION.SDK_INT >= 31 && soft > 0.dp) Modifier.blur(soft, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded) else Modifier)
-                .bouncy { if (synced) p.seekTo(line.at) },
+                .pressable { if (synced) p.seekTo(line.at) },
                 fontSize = 30.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold)
         }
     }

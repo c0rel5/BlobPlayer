@@ -21,6 +21,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.media3.common.Player
@@ -54,7 +57,7 @@ private val pages = listOf("Внешний вид" to "Цвета обложек
 
 @Composable
 fun Toggle(name: String, on: Boolean, hint: String = "", set: (Boolean) -> Unit) =
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card).bouncy { set(!on) }.padding(22.dp, 14.dp),
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card).pressable { set(!on) }.padding(22.dp, 14.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Label(name, 17)
@@ -67,38 +70,34 @@ fun Toggle(name: String, on: Boolean, hint: String = "", set: (Boolean) -> Unit)
 @Composable
 private fun Section(name: String) = Label(name, 16, Accent, true, Modifier.padding(start = 20.dp, top = 20.dp, bottom = 4.dp))
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun Settings(p: Player, close: () -> Unit) {
+fun Settings(p: Player, tracks: List<Track>, openProfile: () -> Unit, close: () -> Unit) {
     var page by remember { mutableIntStateOf(-1) }
+    val mainScroll = rememberScrollState()
     BackHandler { if (page >= 0) page = -1 else close() }
-    SharedTransitionLayout { Column(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures { } }
-        .systemBarsPadding().padding(16.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures { } }.systemBarsPadding()) {
+        Row(Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Btn(Icons.Rounded.ArrowBack, Modifier.size(52.dp)) { if (page >= 0) page = -1 else close() }
-            Label(if (page < 0) "Настройки" else pages[page].first, 28, bold = true, modifier = Modifier.padding(start = 14.dp))
+            AnimatedContent(page, Modifier.weight(1f).padding(start = 14.dp), label = "header", transitionSpec = {
+                slideInVertically(smooth()) { it / 2 } + appear() togetherWith slideOutVertically(smooth(200)) { -it / 2 } + vanish(150) using
+                    SizeTransform(clip = false) { _, _ -> smooth() }
+            }) { Label(if (it < 0) "Настройки" else pages[it].first, 28, bold = true) }
         }
-        AnimatedContent(page, label = "page", transitionSpec = { fadeIn(tween(350)) togetherWith fadeOut(tween(200)) }) { n ->
-            @Composable fun tile(i: Int, m: Modifier) = Box(m.sharedBounds(rememberSharedContentState(i), this@AnimatedContent,
-                boundsTransform = BoundsTransform { _, _ -> spring(.75f, 260f) })
-                .clip(RoundedCornerShape(36.dp)).background(if (i == 0) Color(0xFF19477E) else Card)) {
-                Preview(i)
-                Column(Modifier.align(Alignment.BottomStart).padding(20.dp)) {
-                    Label(pages[i].first, 19, bold = true); Label(pages[i].second, 13, Color.LightGray)
-                }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (n >= 0) tile(n, Modifier.fillMaxWidth().height(260.dp))
+        AnimatedContent(page, Modifier.weight(1f).fillMaxWidth(), label = "page", transitionSpec = {
+            val dir = if (targetState > initialState) 1 else -1
+            slideInHorizontally(smooth()) { dir * it / 8 } + appear(300) togetherWith
+                slideOutHorizontally(smooth(220)) { -dir * it / 8 } + vanish(150) using SizeTransform(clip = false) { _, _ -> smooth() }
+        }) { n ->
+            // у каждой страницы своя прокрутка, главная помнит позицию
+            val scroll = if (n < 0) mainScroll else rememberScrollState()
+            Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp, 8.dp, 16.dp, 24.dp), Arrangement.spacedBy(8.dp)) {
+                if (n >= 0) Tile(n, true, Modifier.fillMaxWidth())
                 when (n) {
                     -1 -> {
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(60.dp)).background(Card).padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(56.dp).clip(Blob()).background(Accent), Alignment.Center) { Label("C5", 18, Color.Black, true) }
-                            Column(Modifier.padding(start = 16.dp)) { Label("Corei5", 22, bold = true); Label("Lossless purist", 14, Color.LightGray) }
-                        }
+                        ProfileCard(tracks, openProfile)
                         listOf(listOf(0), listOf(1, 2), listOf(3), listOf(4, 5)).forEach { row ->
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                row.forEach { i -> tile(i, Modifier.weight(1f).height(if (row.size == 1) 170.dp else 210.dp).bouncy { page = i }) }
+                                row.forEach { i -> Tile(i, row.size == 1, Modifier.weight(1f).pressable { page = i }) }
                             }
                         }
                     }
@@ -115,8 +114,8 @@ fun Settings(p: Player, close: () -> Unit) {
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             listOf("Список" to false, "Сетка" to true).forEach { (name, g) ->
                                 val on = Prefs.grid == g
-                                val r by animateDpAsState(if (on) 40.dp else 12.dp, label = "seg")
-                                Box(Modifier.weight(1f).height(60.dp).bouncy { Prefs.grid = g }.clip(RoundedCornerShape(r))
+                                val r by animateDpAsState(if (on) 40.dp else 12.dp, smooth(), label = "seg")
+                                Box(Modifier.weight(1f).height(60.dp).pressable { Prefs.grid = g }.clip(RoundedCornerShape(r))
                                     .background(if (on) Accent else Card), Alignment.Center) { Label(name, 16, if (on) Color(0xFF0A2F55) else Color.White) }
                             }
                         } }
@@ -133,49 +132,86 @@ fun Settings(p: Player, close: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun ProfileCard(tracks: List<Track>, open: () -> Unit) {
+    val c = LocalContext.current
+    val status = remember(tracks) { status(Stats.all(c), tracks) }
+    val pick = rememberAvatarPicker()
+    Row(Modifier.fillMaxWidth().pressable(open).clip(RoundedCornerShape(32.dp)).background(Card).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.pressable(pick)) {
+            Avatar(68, Modifier, Blob())
+            Box(Modifier.align(Alignment.BottomEnd).size(24.dp).clip(RoundedCornerShape(50)).background(Plum), Alignment.Center) {
+                Icon(Icons.Rounded.PhotoCamera, "Выбрать из галереи", Modifier.size(14.dp), Color.White)
+            }
+        }
+        Column(Modifier.weight(1f).padding(start = 16.dp)) {
+            Reveal(Me.name, 22, Color.White, true)
+            Reveal(status.title, 15, Accent, true)
+            Text(status.reason, color = Color.Gray, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
-/** Живые превью внутри плиток */
+/** Карточка раздела: превью и подписи занимают свои места и не накладываются */
 @Composable
-private fun BoxScope.Preview(i: Int) {
+private fun Tile(i: Int, wide: Boolean, modifier: Modifier) {
+    val shape = modifier.clip(RoundedCornerShape(28.dp)).background(if (i == 0) Color(0xFF19477E) else Card)
+    @Composable fun texts(m: Modifier) = Column(m) {
+        Text(pages[i].first, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            overflow = TextOverflow.Ellipsis)
+        Text(pages[i].second, color = Color.White.copy(.7f), fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2,
+            minLines = if (wide) 1 else 2, overflow = TextOverflow.Ellipsis)
+    }
+    if (wide) Row(shape.height(148.dp).padding(14.dp), verticalAlignment = Alignment.Bottom) {
+        texts(Modifier.weight(1f).padding(start = 6.dp, bottom = 4.dp, end = 8.dp))
+        Preview(i, Modifier.width(128.dp).fillMaxHeight())
+    } else Column(shape.height(212.dp).padding(14.dp)) {
+        Preview(i, Modifier.weight(1f).fillMaxWidth())
+        texts(Modifier.padding(start = 4.dp, top = 12.dp))
+    }
+}
+
+/** Живые превью внутри плиток; все циклы замкнуты без рывков */
+@Composable
+private fun Preview(i: Int, modifier: Modifier) {
     val t by rememberInfiniteTransition(label = "pv").animateFloat(0f, 6.283f,
-        infiniteRepeatable(tween(4000, easing = LinearEasing)), label = "t")
+        infiniteRepeatable(tween(5000, easing = LinearEasing)), label = "t")
+    val panel = modifier.clip(RoundedCornerShape(18.dp)).background(if (i == 2) Color(0xFF10233F) else Color.Black).padding(10.dp)
     when (i) {
-        0, 2 -> Column(Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 18.dp).width(if (i == 0) 120.dp else 100.dp)
-            .height(150.dp).clip(RoundedCornerShape(22.dp)).background(if (i == 0) Color.Black else Color(0xFF10233F)).padding(10.dp)) {
-            if (i == 0) Label("Добрый вечер", 11, bold = true)
-            Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(90.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF28303F)), Alignment.Center) {
-                Box(Modifier.size(70.dp).clip(Blob(9, .07f, t / 4)).background(Accent))
-                Box(Modifier.align(Alignment.BottomStart).padding(8.dp).size(30.dp).clip(RoundedCornerShape(50)).background(Plum))
+        0, 2 -> Column(panel, horizontalAlignment = Alignment.CenterHorizontally) {
+            if (i == 0) Label("Добрый вечер", 11, bold = true, modifier = Modifier.padding(bottom = 6.dp))
+            Box(Modifier.weight(1f).aspectRatio(1f, true).clip(RoundedCornerShape(14.dp)).background(Color(0xFF28303F)), Alignment.Center) {
+                Box(Modifier.fillMaxSize(.72f).clip(Blob(9, .07f, t / 9)).background(Accent))
+                Box(Modifier.align(Alignment.BottomStart).padding(6.dp).size(20.dp).clip(RoundedCornerShape(50)).background(Plum))
             }
+            if (i == 2) Box(Modifier.padding(top = 8.dp).size(56.dp, 6.dp).clip(RoundedCornerShape(3.dp)).background(Accent))
         }
-        1 -> Column(Modifier.align(Alignment.TopCenter).padding(14.dp).clip(RoundedCornerShape(18.dp)).background(Color.Black)
-            .padding(10.dp), Arrangement.spacedBy(6.dp)) {
+        1 -> Column(panel, Arrangement.SpaceEvenly) {
             listOf(Plum, Accent, Color(0xFF28303F)).forEach { c ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(c))
-                    Box(Modifier.padding(start = 8.dp).size(64.dp, 6.dp).clip(RoundedCornerShape(3.dp)).background(Color.Gray))
+                    Box(Modifier.size(26.dp).clip(RoundedCornerShape(8.dp)).background(c))
+                    Box(Modifier.padding(start = 10.dp).weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.Gray))
                 }
             }
         }
-        3, 4 -> Canvas(Modifier.align(Alignment.TopEnd).padding(16.dp).fillMaxWidth(if (i == 3) .5f else 1f).height(if (i == 3) 130.dp else 110.dp)) {
-            val n = 13
+        3, 4 -> Canvas(panel) {
+            val n = 11
+            val head = .5f - .5f * kotlin.math.cos(t)
             repeat(n) { k ->
                 val x = size.width * (k + .5f) / n
-                val h = size.height * (.3f + .6f * kotlin.math.abs(kotlin.math.sin(k * 1.7f + t)))
-                drawLine(if (i == 3 && k > 6) Color(0xFFDBBDE2) else Accent, Offset(x, (size.height - h) / 2),
-                    Offset(x, (size.height + h) / 2), 8.dp.toPx(), StrokeCap.Round)
+                val h = size.height * (.25f + .65f * kotlin.math.abs(kotlin.math.sin(k * 1.7f + t)))
+                drawLine(if (i == 3 && x > size.width * head) Color(0xFFDBBDE2) else Accent, Offset(x, (size.height - h) / 2),
+                    Offset(x, (size.height + h) / 2), 6.dp.toPx(), StrokeCap.Round)
             }
-            if (i == 3) {
-                val x = size.width * (t / 6.283f)
-                drawLine(Color.White, Offset(x, 0f), Offset(x, size.height), 3.dp.toPx(), StrokeCap.Round)
-                drawCircle(Color.White, 6.dp.toPx(), Offset(x, 0f))
-            }
+            if (i == 3) drawLine(Color.White, Offset(size.width * head, 0f), Offset(size.width * head, size.height), 3.dp.toPx(), StrokeCap.Round)
         }
-        else -> Column(Modifier.padding(18.dp), Arrangement.spacedBy(8.dp)) {
+        else -> Column(panel, Arrangement.SpaceEvenly) {
             listOf("Свет в окне", "гаснет не спеша", "а музыка играет").forEachIndexed { k, s ->
-                Label(s, 17, Color.White.copy(if ((t / 2.1f).toInt() == k) 1f else .3f), true)
+                val glow = (kotlin.math.cos(t - k * 2.094f) * .5f + .5f)
+                Label(s, 15, Color.White.copy(.25f + .75f * glow * glow), true)
             }
         }
     }

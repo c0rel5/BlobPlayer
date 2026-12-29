@@ -13,6 +13,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -89,7 +90,7 @@ fun Detail(p: Player, list: List<Track>, start: Int, modifier: Modifier, play: (
             Box(Modifier.zIndex(1f).fillMaxWidth().aspectRatio(1f)) {
                 Box(Modifier.fillMaxWidth().height(with(d) { (top + 70.dp.toPx()).toDp() })
                     .graphicsLayer { translationY = scroll.value.toFloat(); alpha = if (f() > .9f) 1f else 0f }.background(Color.Black))
-                HorizontalPager(pager, Modifier.fillMaxSize().graphicsLayer {
+                HorizontalPager(pager, flingBehavior = PagerDefaults.flingBehavior(pager, snapAnimationSpec = smooth(320)), modifier = Modifier.fillMaxSize().graphicsLayer {
                     val k = 1f - f() * (1f - 46.dp.toPx() / w)
                     transformOrigin = TransformOrigin(0f, 0f); scaleX = k; scaleY = k
                     translationX = f() * 68.dp.toPx(); translationY = scroll.value + f() * (top + 12.dp.toPx())
@@ -102,7 +103,7 @@ fun Detail(p: Player, list: List<Track>, start: Int, modifier: Modifier, play: (
                     translationX = w - 120.dp.toPx() + f() * 52.dp.toPx()
                     val from = w - 72.dp.toPx()
                     translationY = scroll.value + from * (1 - f()) - scroll.value * 0f + f() * (top + 8.dp.toPx())
-                }.clip(Blob()).background(Color.Black).padding(8.dp).bouncy { play(pager.currentPage) }.clip(Blob()).background(color),
+                }.clip(Blob()).background(Color.Black).padding(8.dp).pressable { play(pager.currentPage) }.clip(Blob()).background(color),
                     Alignment.Center) { Icon(Icons.Rounded.PlayArrow, null, Modifier.size(34.dp), Color(0xFF2A1F38)) }
             }
             Column(Modifier.padding(12.dp).padding(top = 28.dp, bottom = 220.dp), Arrangement.spacedBy(4.dp)) {

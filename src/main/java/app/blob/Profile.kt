@@ -1,11 +1,6 @@
 package app.blob
 
-import android.content.Intent
-import android.net.Uri
-import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -64,23 +59,9 @@ private fun Title(t: String) = androidx.compose.material3.Text(t, Modifier.paddi
 fun ProfilePage(tracks: List<Track>, play: (List<Track>) -> Unit, close: () -> Unit) {
     BackHandler(onBack = close)
     val c = LocalContext.current
-    val prefs = remember { c.getSharedPreferences("me", 0) }
-    var name by remember { mutableStateOf(prefs.getString("name", "Corei5")!!) }
-    var avatar by remember { mutableStateOf(prefs.getString("avatar", null)) }
     var editing by remember { mutableStateOf(false) }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
-        if (u != null) {
-            c.contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            avatar = u.toString(); prefs.edit().putString("avatar", avatar).apply()
-        }
-    }
-    val image = remember(avatar) {
-        runCatching {
-            c.contentResolver.openInputStream(Uri.parse(avatar))!!.use {
-                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 4 })!!.asImageBitmap()
-            }
-        }.getOrNull()
-    }
+    val pick = rememberAvatarPicker()
+    DisposableEffect(Unit) { onDispose { Me.rename(c, Me.name) } }
     val log = remember { Stats.all(c) }
     val byUri = remember(tracks) { tracks.associateBy { it.uri.toString() } }
     val total = log.sumOf { it.ms }
@@ -104,16 +85,13 @@ fun ProfilePage(tracks: List<Track>, play: (List<Track>) -> Unit, close: () -> U
             Btn(Icons.Rounded.ArrowBack, Modifier.size(50.dp), onClick = close)
             Spacer(Modifier.weight(1f))
             Btn(if (editing) Icons.Rounded.Check else Icons.Rounded.Edit, Modifier.size(50.dp)) {
-                editing = !editing; prefs.edit().putString("name", name).apply()
+                editing = !editing; if (!editing) Me.rename(c, Me.name)
             }
         }
         val spin by rememberInfiniteTransition(label = "o").animateFloat(0f, 6.283f,
             infiniteRepeatable(tween(60000, easing = LinearEasing)), label = "a")
         Box(Modifier.align(Alignment.CenterHorizontally).size(300.dp), Alignment.Center) {
-            Box(Modifier.size(160.dp).clip(CircleShape).background(Plum).bouncy { pick.launch(arrayOf("image/*")) }, Alignment.Center) {
-                if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                else Label(name.take(1).uppercase(), 64, bold = true)
-            }
+            Avatar(160, Modifier.clip(CircleShape).pressable(pick), CircleShape)
             days.forEachIndexed { i, d ->
                 val a = i * 6.283f / 7 - 1.57f + spin
                 val s = 30 + 34 * (week[i].toFloat() / week[best].coerceAtLeast(1))
@@ -124,9 +102,11 @@ fun ProfilePage(tracks: List<Track>, play: (List<Track>) -> Unit, close: () -> U
             }
         }
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (editing) BasicTextField(name, { name = it }, singleLine = true, cursorBrush = SolidColor(Accent),
+            if (editing) BasicTextField(Me.name, { Me.name = it }, singleLine = true, cursorBrush = SolidColor(Accent),
                 textStyle = TextStyle(Color.White, 36.sp, FontWeight.Bold, textAlign = TextAlign.Center))
-            else Label(name, 40, bold = true)
+            else Reveal(Me.name, 40, Color.White, true)
+            val status = remember(tracks) { status(log, tracks) }
+            Reveal(status.title, 16, Color.LightGray)
             if (total > 0) {
                 Label("Ваш день: ${days[best]}", 20, Accent, true)
                 Label("${week[best] / 60000} мин, ${week[best] * 100 / total} % прослушивания", 14, Color.Gray)

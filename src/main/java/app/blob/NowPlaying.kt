@@ -30,7 +30,7 @@ import androidx.media3.common.Player
 import kotlinx.coroutines.*
 import kotlin.math.abs
 
-private val morph = BoundsTransform { _, _ -> spring(.78f, 280f) }
+private val morph = BoundsTransform { _, _ -> smooth(420) }
 
 @Composable
 fun NowPlaying(p: Player, t: Track, tracks: List<Track>, playing: Boolean, version: Int, open: Boolean,
@@ -47,17 +47,17 @@ fun NowPlaying(p: Player, t: Track, tracks: List<Track>, playing: Boolean, versi
 
     SharedTransitionLayout(Modifier.fillMaxSize()) {
         AnimatedContent(if (open) page else -1, label = "player",
-            transitionSpec = { fadeIn(tween(350)) togetherWith fadeOut(tween(250)) }) { s ->
+            transitionSpec = { appear(350) togetherWith vanish(250) using SizeTransform(clip = false) { _, _ -> smooth(420) } }) { s ->
             @Composable fun key(k: String) = Modifier.sharedBounds(rememberSharedContentState(k), this@AnimatedContent,
                 boundsTransform = morph, resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds)
-            @Composable fun play(m: Modifier) = Box(key("play").then(m).bouncy { toggle() }
+            @Composable fun play(m: Modifier) = Box(key("play").then(m).pressable { toggle() }
                 .clip(RoundedCornerShape(if (playing) 24.dp else 40.dp)).background(Accent), Alignment.Center) {
-                AnimatedContent(playing, label = "icon", transitionSpec = { scaleIn() + fadeIn() togetherWith scaleOut() + fadeOut() }) {
+                AnimatedContent(playing, label = "icon", transitionSpec = { scaleIn(smooth(220), .6f) + appear(220) togetherWith scaleOut(smooth(160), .6f) + vanish(160) using SizeTransform(clip = false) { _, _ -> smooth(220) } }) {
                     Icon(if (it) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Color(0xFF0A2F55))
                 }
             }
             if (s < 0) Box(Modifier.fillMaxSize().navigationBarsPadding().padding(10.dp, 0.dp, 10.dp, 86.dp), Alignment.BottomCenter) {
-                Row(key("box").fillMaxWidth().bouncy { setOpen(true) }.clip(RoundedCornerShape(30.dp)).then(glass).padding(10.dp),
+                Row(key("box").fillMaxWidth().pressable { setOpen(true) }.clip(RoundedCornerShape(30.dp)).then(glass).padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Art(t.uri, key("art").size(50.dp).clip(RoundedCornerShape(16.dp)))
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -70,7 +70,7 @@ fun NowPlaying(p: Player, t: Track, tracks: List<Track>, playing: Boolean, versi
                 translationY = dy.value; val k = 1f - dy.value / 6000f; scaleX = k; scaleY = k
             }.clip(RoundedCornerShape(36.dp)).background(Color.Black).pointerInput(Unit) {
                 detectVerticalDragGestures(
-                    onDragEnd = { if (dy.value > 260) setOpen(false); scope.launch { dy.animateTo(0f, spring(.7f, 300f)) } }
+                    onDragEnd = { if (dy.value > 260) setOpen(false); scope.launch { dy.animateTo(0f, smooth(320)) } }
                 ) { _, d -> scope.launch { dy.snapTo((dy.value + d).coerceAtLeast(0f)) } }
             }) {
                 if (Build.VERSION.SDK_INT >= 31) Crossfade(t.uri, animationSpec = tween(800), label = "bg") {
@@ -79,7 +79,7 @@ fun NowPlaying(p: Player, t: Track, tracks: List<Track>, playing: Boolean, versi
                 Column(Modifier.fillMaxSize().systemBarsPadding().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (s == 0) {
                         Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
-                            val breathe by animateFloatAsState(if (playing) 1f else .82f, spring(.45f, 200f), label = "c")
+                            val breathe by animateFloatAsState(if (playing) 1f else .86f, smooth(450), label = "c")
                             Art(t.uri, key("art").fillMaxWidth(if (Prefs.fullCover) 1f else Prefs.cover).aspectRatio(1f)
                                 .graphicsLayer {
                                     translationX = dx.value; rotationZ = dx.value / 60f
@@ -94,13 +94,13 @@ fun NowPlaying(p: Player, t: Track, tracks: List<Track>, playing: Boolean, versi
                                                 if (dir < 0) p.seekToNext() else p.seekToPreviousMediaItem()
                                                 dx.snapTo(-dir * size.width * 1.3f)
                                             }
-                                            dx.animateTo(0f, spring(.65f, 250f))
+                                            dx.animateTo(0f, smooth(320))
                                         }
                                     }) { _, d -> scope.launch { dx.snapTo(dx.value + d) } }
                                 })
                         }
                         AnimatedContent(t, label = "title", modifier = Modifier.fillMaxWidth(),
-                            transitionSpec = { slideInHorizontally { it / 3 } + fadeIn() togetherWith slideOutHorizontally { -it / 3 } + fadeOut() }) {
+                            transitionSpec = { slideInHorizontally(smooth()) { it / 6 } + appear(300) togetherWith slideOutHorizontally(smooth(220)) { -it / 6 } + vanish(160) using SizeTransform(clip = false) { _, _ -> smooth() } }) {
                             Column(Modifier.fillMaxWidth()) { Label(it.title, 28, bold = true); Label(it.artist, 17, Color.White.copy(.6f)) }
                         }
                     } else {

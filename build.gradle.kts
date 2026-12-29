@@ -6,7 +6,7 @@ plugins {
 android {
     namespace = "app.blob"
     compileSdk = 35
-    defaultConfig { applicationId = "app.blob"; minSdk = 29; targetSdk = 35; versionCode = 1; versionName = "1.0" }
+    defaultConfig { applicationId = "app.blob"; minSdk = 29; targetSdk = 35; versionCode = 2; versionName = "1.1" }
     signingConfigs { getByName("debug") { storeFile = file("blob.jks"); storePassword = "blobplayer"; keyAlias = "blob"; keyPassword = "blobplayer" } }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

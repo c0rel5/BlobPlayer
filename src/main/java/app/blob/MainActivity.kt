@@ -59,17 +59,17 @@ val Accent = Color(0xFFA8C7FF)
 val Card = Color(0xFF151517)
 val Plum = Color(0xFF563E5C)
 
-data class Track(val uri: Uri, val title: String, val artist: String, val album: String, val duration: Long)
+data class Track(val uri: Uri, val title: String, val artist: String, val album: String, val duration: Long, val mime: String)
 
 fun loadTracks(c: Context): List<Track> {
     val base = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
     val cols = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,
-        MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.DURATION)
+        MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.MIME_TYPE)
     return c.contentResolver.query(base, cols, "${MediaStore.Audio.Media.IS_MUSIC}!=0", null,
         "${MediaStore.Audio.Media.DATE_ADDED} DESC")?.use { q ->
         buildList {
             while (q.moveToNext()) add(Track(ContentUris.withAppendedId(base, q.getLong(0)),
-                q.getString(1) ?: "Без названия", q.getString(2) ?: "Неизвестен", q.getString(3) ?: "", q.getLong(4)))
+                q.getString(1) ?: "Без названия", q.getString(2) ?: "Неизвестен", q.getString(3) ?: "", q.getLong(4), q.getString(5) ?: ""))
         }
     } ?: emptyList()
 }
@@ -91,9 +91,9 @@ class Blob(private val waves: Int = 9, private val depth: Float = .07f, private 
     }
 }
 
-fun Modifier.bouncy(onClick: () -> Unit) = composed {
+fun Modifier.pressable(onClick: () -> Unit) = composed {
     var down by remember { mutableStateOf(false) }
-    val s by animateFloatAsState(if (down) .92f else 1f, spring(.45f, 500f), label = "press")
+    val s by animateFloatAsState(if (down) .96f else 1f, smooth(if (down) 120 else 260), label = "press")
     val click by rememberUpdatedState(onClick)
     scale(s).pointerInput(Unit) {
         detectTapGestures(onPress = { down = true; tryAwaitRelease(); down = false }, onTap = { click() })
@@ -122,7 +122,7 @@ fun Label(t: String, size: Int = 15, color: Color = Color.White, bold: Boolean =
 
 @Composable
 fun Btn(icon: ImageVector, modifier: Modifier, bg: Color = Card, fg: Color = Color.White, onClick: () -> Unit) =
-    Box(modifier.bouncy(onClick).clip(RoundedCornerShape(50)).background(bg), Alignment.Center) { Icon(icon, null, tint = fg) }
+    Box(modifier.pressable(onClick).clip(RoundedCornerShape(50)).background(bg), Alignment.Center) { Icon(icon, null, tint = fg) }
 
 @Composable
 fun Snow() {
@@ -145,6 +145,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Prefs.load(this)
+        Me.load(this)
         val future = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlayerService::class.java))).buildAsync()
         future.addListener({ player = future.get() }, ContextCompat.getMainExecutor(this))
         setContent {
@@ -237,20 +238,20 @@ fun App(p: Player, tracks: List<Track>) {
                     val spin by rememberInfiniteTransition(label = "spin").animateFloat(0f, 2 * PI.toFloat(),
                         infiniteRepeatable(tween(12000, easing = LinearEasing)), label = "a")
                     Box(Modifier.align(Alignment.BottomEnd).padding(16.dp).size(68.dp)
-                        .bouncy { if (current == null) play(tracks, 0) else toggle() }
+                        .pressable { if (current == null) play(tracks, 0) else toggle() }
                         .clip(Blob(turn = spin)).background(Accent), Alignment.Center) {
                         Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Color(0xFF12325C))
                     }
                 }
             }
             if (tab == 0 && tracks.isNotEmpty()) item {
-                Box(Modifier.padding(vertical = 8.dp).bouncy { play(tracks.shuffled(), 0) }
+                Box(Modifier.padding(vertical = 8.dp).pressable { play(tracks.shuffled(), 0) }
                     .clip(RoundedCornerShape(50)).background(Plum).padding(20.dp, 12.dp)) { Label("Перемешать медиатеку") }
             }
             if (tab == 0) item {
                 androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(tracks.filter { it.album.isNotBlank() }.distinctBy { it.album }) { t ->
-                        Column(Modifier.width(150.dp).bouncy { album = t.album }) {
+                        Column(Modifier.width(150.dp).pressable { album = t.album }) {
                             Art(t.uri, Modifier.size(150.dp).clip(RoundedCornerShape(24.dp)))
                             Label(t.album, bold = true); Label(t.artist, 12, Color.Gray)
                         }
@@ -267,7 +268,7 @@ fun App(p: Player, tracks: List<Track>) {
             if (tab == 1 && Prefs.grid) items(shown.indices.chunked(2)) { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { i ->
-                        Column(Modifier.weight(1f).bouncy { detail = shown to i }) {
+                        Column(Modifier.weight(1f).pressable { detail = shown to i }) {
                             Art(shown[i].uri, Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(24.dp)))
                             Label(shown[i].title, bold = true); Label(shown[i].artist, 12, Color.Gray)
                         }
@@ -275,7 +276,7 @@ fun App(p: Player, tracks: List<Track>) {
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             } else itemsIndexed(shown) { i, t ->
-                TrackRow(t, t == current, Modifier.animateItem(), { detail = shown to i }) { play(shown, i) }
+                TrackRow(t, t == current, Modifier.animateItem(smooth(), smooth(), smooth(200)), { detail = shown to i }) { play(shown, i) }
             }
         }
 
@@ -291,7 +292,7 @@ fun App(p: Player, tracks: List<Track>) {
             val songs = tracks.filter { it.album == name }
             if (songs.isNotEmpty()) AlbumPage(songs, Modifier.hazeSource(haze), { i, mix -> p.shuffleModeEnabled = mix; play(songs, i) }) { album = null }
         }
-        AnimatedVisibility(detail != null, enter = fadeIn() + scaleIn(spring(.75f, 300f), .8f), exit = fadeOut() + scaleOut(targetScale = .9f)) {
+        AnimatedVisibility(detail != null, enter = appear() + scaleIn(smooth(), .94f), exit = vanish() + scaleOut(smooth(200), .96f)) {
             var last by remember { mutableStateOf(detail) }
             if (detail != null) last = detail
             last?.let { (list, i) -> Detail(p, list, i, Modifier.hazeSource(haze), { play(list, it) }) { detail = null } }
@@ -302,9 +303,9 @@ fun App(p: Player, tracks: List<Track>) {
             Row(Modifier.clip(RoundedCornerShape(50)).hazeEffect(haze, glass).padding(6.dp)) {
                 listOf(Icons.Rounded.Home to "Главная", Icons.Rounded.LibraryMusic to "Медиатека",
                     Icons.Rounded.Search to "Поиск").forEachIndexed { i, (icon, name) ->
-                    val bg by animateColorAsState(if (tab == i) Color(0xFF2F4670) else Color.Transparent, label = "tab")
-                    Row(Modifier.bouncy { tab = i }.clip(RoundedCornerShape(50)).background(bg)
-                        .animateContentSize(spring(.6f, 400f)).padding(20.dp, 12.dp)) {
+                    val bg by animateColorAsState(if (tab == i) Color(0xFF2F4670) else Color.Transparent, smooth(), label = "tab")
+                    Row(Modifier.pressable { tab = i }.clip(RoundedCornerShape(50)).background(bg)
+                        .animateContentSize(smooth()).padding(20.dp, 12.dp)) {
                         Icon(icon, name, tint = Color.White)
                         if (tab == i) Label(name, modifier = Modifier.padding(start = 8.dp))
                     }
@@ -313,8 +314,10 @@ fun App(p: Player, tracks: List<Track>) {
         }
 
         current?.let { NowPlaying(p, it, tracks, playing, version, full, Modifier.hazeEffect(haze, glass)) { o -> full = o } }
-        if (settings) Settings(p) { settings = false }
-        AnimatedVisibility(profile, enter = slideInVertically(spring(.8f, 300f)) { it / 3 } + fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(settings, enter = slideInVertically(smooth()) { it / 8 } + appear(), exit = slideOutVertically(smooth(220)) { it / 10 } + vanish()) {
+            Settings(p, tracks, { profile = true }) { settings = false }
+        }
+        AnimatedVisibility(profile, enter = slideInVertically(smooth()) { it / 8 } + appear(), exit = slideOutVertically(smooth(220)) { it / 10 } + vanish()) {
             ProfilePage(tracks, { play(it, 0) }) { profile = false }
         }
     }
@@ -322,9 +325,9 @@ fun App(p: Player, tracks: List<Track>) {
 
 @Composable
 fun TrackRow(t: Track, active: Boolean, modifier: Modifier, onArt: (() -> Unit)? = null, onClick: () -> Unit) {
-    Row(modifier.fillMaxWidth().bouncy(onClick).clip(RoundedCornerShape(20.dp))
+    Row(modifier.fillMaxWidth().pressable(onClick).clip(RoundedCornerShape(20.dp))
         .background(if (active) Color(0xFFD6D6DA) else Card).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Art(t.uri, Modifier.size(52.dp).then(if (onArt != null) Modifier.bouncy(onArt) else Modifier).clip(if (active) Blob() else RoundedCornerShape(14.dp)))
+        Art(t.uri, Modifier.size(52.dp).then(if (onArt != null) Modifier.pressable(onArt) else Modifier).clip(if (active) Blob() else RoundedCornerShape(14.dp)))
         Column(Modifier.padding(start = 14.dp)) {
             Label(t.title, color = if (active) Color.Black else Color.White, bold = true)
             Label(t.artist, 13, Color.Gray)
@@ -338,7 +341,7 @@ fun Seek(value: Float, wavy: Boolean, onSeek: (Float) -> Unit) {
     val seek by rememberUpdatedState(onSeek)
     val phase by rememberInfiniteTransition(label = "wv").animateFloat(0f, 2 * PI.toFloat(),
         infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "p")
-    val amp by animateFloatAsState(if (wavy) 1f else 0f, label = "amp")
+    val amp by animateFloatAsState(if (wavy) 1f else 0f, smooth(), label = "amp")
     Canvas(Modifier.fillMaxWidth().height(36.dp)
         .pointerInput(Unit) { detectTapGestures { seek(it.x / size.width) } }
         .pointerInput(Unit) {

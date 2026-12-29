@@ -24,7 +24,7 @@ fun AlbumPage(songs: List<Track>, modifier: Modifier, play: (Int, Boolean) -> Un
     BackHandler(onBack = close)
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
-    val k by animateFloatAsState(if (shown) 1f else 0f, spring(.7f, 250f), label = "in")
+    val k by animateFloatAsState(if (shown) 1f else 0f, smooth(), label = "in")
     val card = Color(0xFF151517)
     Box(modifier.fillMaxSize().graphicsLayer { alpha = k.coerceIn(0f, 1f); translationY = (1 - k) * 300 }
         .background(Color.Black).pointerInput(Unit) { detectTapGestures { } }) {
@@ -33,7 +33,7 @@ fun AlbumPage(songs: List<Track>, modifier: Modifier, play: (Int, Boolean) -> Un
                 Box {
                     Art(songs[0].uri, Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(40.dp)))
                     Box(Modifier.align(Alignment.BottomEnd).offset(y = 24.dp).size(110.dp).clip(Blob()).background(Color.Black)
-                        .padding(7.dp).bouncy { play(0, false) }.clip(Blob()).background(Color.White), Alignment.Center) {
+                        .padding(7.dp).pressable { play(0, false) }.clip(Blob()).background(Color.White), Alignment.Center) {
                         Icon(Icons.Rounded.PlayArrow, null, Modifier.size(36.dp), Color.Black)
                     }
                 }
@@ -48,7 +48,7 @@ fun AlbumPage(songs: List<Track>, modifier: Modifier, play: (Int, Boolean) -> Un
             itemsIndexed(songs) { i, t ->
                 val top = if (i == 0) 28.dp else 8.dp
                 val bottom = if (i == songs.lastIndex) 28.dp else 8.dp
-                Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().bouncy { play(i, false) }
+                Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().pressable { play(i, false) }
                     .clip(RoundedCornerShape(top, top, bottom, bottom)).background(card).padding(18.dp, 14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Label("${i + 1}", 15, Color.Gray, modifier = Modifier.width(32.dp))
