@@ -110,7 +110,8 @@ fun Detail(p: Player, list: List<Track>, start: Int, modifier: Modifier, play: (
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) { Label(t.artist, 18, bold = true); Label(album, 15, Color.Gray) }
                     Btn(Icons.Rounded.PlaylistAdd, Modifier.size(62.dp, 54.dp), card) {
-                        p.addMediaItem(MediaItem.Builder().setMediaId(t.uri.toString()).build())
+                        p.addMediaItem(MediaItem.Builder().setMediaId(t.uri.toString()).setMediaMetadata(
+                            androidx.media3.common.MediaMetadata.Builder().setTitle(t.title).setArtist(t.artist).build()).build())
                     }
                 }
                 Label("Звук", 22, bold = true, modifier = Modifier.padding(top = 24.dp, bottom = 8.dp))

@@ -21,25 +21,29 @@ class PlayerService : MediaSessionService() {
         Fx.eq = runCatching { android.media.audiofx.Equalizer(0, id).apply { enabled = true } }.getOrNull()
         player.addListener(object : androidx.media3.common.Player.Listener {
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
-                commit(player.isPlaying); id = item?.mediaId; heard = 0; counted = false
+                commit(player.isPlaying); trackId = item?.mediaId; heard = 0; counted = false
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) = commit(isPlaying)
         })
-        session = MediaSession.Builder(this, player).setCallback(object : MediaSession.Callback {
+        setMediaNotificationProvider(androidx.media3.session.DefaultMediaNotificationProvider(this)
+            .apply { setSmallIcon(R.drawable.ic_stat) })
+        val openApp = android.app.PendingIntent.getActivity(this, 0, android.content.Intent(this, MainActivity::class.java),
+            android.app.PendingIntent.FLAG_IMMUTABLE)
+        session = MediaSession.Builder(this, player).setSessionActivity(openApp).setCallback(object : MediaSession.Callback {
             override fun onAddMediaItems(
                 s: MediaSession, c: MediaSession.ControllerInfo, items: MutableList<MediaItem>
             ) = Futures.immediateFuture(items.map { it.buildUpon().setUri(it.mediaId).build() }.toMutableList())
         }).build()
     }
 
-    private var id: String? = null
+    private var trackId: String? = null
     private var since = 0L
     private var heard = 0L
     private var counted = false
 
     private fun commit(playing: Boolean) {
         val now = android.os.SystemClock.elapsedRealtime()
-        val track = id
+        val track = trackId
         if (track != null && since > 0) {
             val ms = now - since
             heard += ms
