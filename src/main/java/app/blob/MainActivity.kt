@@ -128,6 +128,7 @@ fun Art(uri: Uri?, modifier: Modifier) {
 @Composable
 fun Label(t: String, size: Int = 15, color: Color = Color.White, bold: Boolean = false, modifier: Modifier = Modifier) =
     Text(t, modifier, color, size.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        lineHeight = if (size <= 12) (size * 1.3f).sp else TextUnit.Unspecified,
         fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)
 
 @Composable
@@ -238,7 +239,7 @@ fun App(p: Player, tracks: List<Track>) {
         val formats = activeFormats(tracks)
         val shown = when {
             tab == 2 -> tracks.filter { "${it.title} ${it.artist}".contains(query, true) }
-            tab == 1 && formats.isNotEmpty() -> tracks.filter { it.ext in formats }
+            tab != 2 && formats.isNotEmpty() -> tracks.filter { it.ext in formats }
             else -> tracks
         }
         LazyColumn(
@@ -246,8 +247,8 @@ fun App(p: Player, tracks: List<Track>) {
             contentPadding = PaddingValues(16.dp, 110.dp, 16.dp, 210.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            if (tab == 0 && tracks.isNotEmpty()) item {
-                val hero = current ?: tracks[0]
+            if (tab == 0 && shown.isNotEmpty()) item {
+                val hero = current?.takeIf { it in shown } ?: shown[0]
                 Box(Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(32.dp))) {
                     Art(hero.uri, Modifier.fillMaxSize().landing("hero", hero.uri, 32.dp))
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xDD000000)))))
@@ -257,19 +258,19 @@ fun App(p: Player, tracks: List<Track>) {
                     val spin by rememberInfiniteTransition(label = "spin").animateFloat(0f, 2 * PI.toFloat(),
                         infiniteRepeatable(tween(12000, easing = LinearEasing)), label = "a")
                     Box(Modifier.align(Alignment.BottomEnd).padding(16.dp).size(68.dp)
-                        .pressable { if (current == null) play(tracks, 0) else toggle() }
+                        .pressable { if (current == hero) toggle() else play(shown, 0) }
                         .clip(Blob(turn = spin)).background(Accent), Alignment.Center) {
-                        Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Color(0xFF12325C))
+                        Icon(if (playing && current == hero) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Color(0xFF12325C))
                     }
                 }
             }
-            if (tab == 0 && tracks.isNotEmpty()) item {
-                Box(Modifier.padding(vertical = 8.dp).pressable { play(tracks.shuffled(), 0) }
+            if (tab == 0 && shown.isNotEmpty()) item {
+                Box(Modifier.padding(vertical = 8.dp).pressable { play(shown.shuffled(), 0) }
                     .clip(RoundedCornerShape(50)).background(Plum).padding(20.dp, 12.dp)) { Label("Перемешать медиатеку") }
             }
             if (tab == 0) item {
                 androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    val albums = tracks.filter { it.album.isNotBlank() }.distinctBy { it.album }
+                    val albums = shown.filter { it.album.isNotBlank() }.distinctBy { it.album }
                     itemsIndexed(albums) { n, t ->
                         Column(Modifier.width(150.dp).pressable { album = t.album }) {
                             Art(t.uri, Modifier.size(150.dp).then(if (n < 3) Modifier.landing("album$n", t.uri, 24.dp) else Modifier)

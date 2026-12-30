@@ -243,16 +243,7 @@ private fun Preview(i: Int, modifier: Modifier, tracks: List<Track>, track: Trac
                 }
             }
         }
-        2 -> Column(phone.background(Color(0xFF10233F)).padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
-                Art(track?.uri, Modifier.fillMaxHeight(if (Prefs.fullCover) 1f else Prefs.cover).aspectRatio(1f, true)
-                    .clip(RoundedCornerShape(16.dp)))
-            }
-            Box(Modifier.padding(vertical = 8.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(.2f))) {
-                Box(Modifier.fillMaxWidth(.5f - .4f * cos(t)).fillMaxHeight().background(Accent))
-            }
-            Label(track?.title ?: "Нет музыки", 10, bold = true)
-        }
+        2 -> PlayerMock(track, phone, t)
         3, 4 -> Canvas(modifier) {
             val n = if (size.width > 200.dp.toPx()) 23 else 13
             val head = size.width * (.5f - .45f * cos(t))
@@ -281,6 +272,34 @@ private fun Preview(i: Int, modifier: Modifier, tracks: List<Track>, track: Trac
             }
         }
         else -> Canvas(modifier) { logo(size.minDimension * .9f, 1f, t / 9) }
+    }
+}
+
+/** Мини-плеер: обложка, название, полоска и кнопки строго по центру, размер подстраивается под панель */
+@Composable
+private fun PlayerMock(track: Track?, modifier: Modifier, t: Float) {
+    BoxWithConstraints(modifier.background(Color(0xFF10233F)).padding(8.dp), Alignment.Center) {
+        // под обложкой всегда остаётся место для названия, полоски и кнопок
+        val room = minOf(maxHeight - 46.dp, maxWidth * .72f).coerceAtLeast(24.dp)
+        val art by animateDpAsState(room * (if (Prefs.fullCover) 1f else Prefs.cover), smooth(), label = "art")
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.height(room), Alignment.Center) {
+                Art(track?.uri, Modifier.size(art).clip(RoundedCornerShape(12.dp)))
+            }
+            Text(track?.title ?: "Нет музыки", Modifier.padding(top = 3.dp).widthIn(max = maxOf(art, 96.dp)), Color.White,
+                10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.padding(vertical = 4.dp).width(maxOf(art, 72.dp)).height(3.dp).clip(RoundedCornerShape(2.dp))
+                .background(Color.White.copy(.2f))) {
+                Box(Modifier.fillMaxWidth(.5f - .4f * cos(t)).fillMaxHeight().background(Accent))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.SkipPrevious, null, Modifier.size(16.dp), Color.White)
+                Box(Modifier.size(22.dp, 18.dp).clip(RoundedCornerShape(7.dp)).background(Accent), Alignment.Center) {
+                    Icon(Icons.Rounded.PlayArrow, null, Modifier.size(13.dp), Dark)
+                }
+                Icon(Icons.Rounded.SkipNext, null, Modifier.size(16.dp), Color.White)
+            }
+        }
     }
 }
 

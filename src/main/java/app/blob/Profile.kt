@@ -1,7 +1,10 @@
 package app.blob
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.*
 import androidx.compose.animation.core.*
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -57,7 +60,9 @@ fun ProfilePage(tracks: List<Track>, play: (List<Track>) -> Unit, close: () -> U
     val c = LocalContext.current
     var editing by remember { mutableStateOf(false) }
     val pick = rememberAvatarPicker()
-    DisposableEffect(Unit) { onDispose { Me.rename(c, Me.name) } }
+    // сохраняем при выходе только если имя действительно редактировали
+    DisposableEffect(Unit) { onDispose { if (editing) Me.rename(c, Me.name) } }
+    val edit by animateFloatAsState(if (editing) 1f else 0f, smooth(420), label = "edit")
     val log = remember { Stats.all(c) }
     val byUri = remember(tracks) { tracks.associateBy { it.uri.toString() } }
     val total = log.sumOf { it.ms }
@@ -80,8 +85,16 @@ fun ProfilePage(tracks: List<Track>, play: (List<Track>) -> Unit, close: () -> U
         Row {
             Btn(Icons.Rounded.ArrowBack, Modifier.size(50.dp), onClick = close)
             Spacer(Modifier.weight(1f))
-            Btn(if (editing) Icons.Rounded.Check else Icons.Rounded.Edit, Modifier.size(50.dp)) {
-                editing = !editing; if (!editing) Me.rename(c, Me.name)
+            val bg by animateColorAsState(if (editing) Accent else Card, smooth(), label = "editBg")
+            val corner by animateDpAsState(if (editing) 16.dp else 25.dp, smooth(), label = "editShape")
+            Box(Modifier.size(50.dp).pressable { editing = !editing; if (!editing) Me.rename(c, Me.name) }
+                .clip(RoundedCornerShape(corner)).background(bg), Alignment.Center) {
+                Icon(Icons.Rounded.Edit, "Изменить", Modifier.graphicsLayer {
+                    alpha = 1f - edit; rotationZ = edit * 90f; scaleX = 1f - edit * .5f; scaleY = scaleX
+                }, Color.White)
+                Icon(Icons.Rounded.Check, "Сохранить", Modifier.graphicsLayer {
+                    alpha = edit; rotationZ = (edit - 1f) * 90f; scaleX = .5f + edit * .5f; scaleY = scaleX
+                }, Color(0xFF0A2F55))
             }
         }
         val status = remember(tracks) { status(log, tracks) }
@@ -89,17 +102,41 @@ fun ProfilePage(tracks: List<Track>, play: (List<Track>) -> Unit, close: () -> U
             .padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             val turn by rememberInfiniteTransition(label = "ring").animateFloat(0f, 6.283f,
                 infiniteRepeatable(tween(24000, easing = LinearEasing)), label = "a")
-            Box(Modifier.size(172.dp), Alignment.Center) {
-                Box(Modifier.fillMaxSize().clip(Blob(10, .06f, turn)).background(Accent.copy(.35f)))
+            Box(Modifier.size(172.dp).graphicsLayer { scaleX = 1f + edit * .08f; scaleY = scaleX }, Alignment.Center) {
+                Box(Modifier.fillMaxSize().graphicsLayer { scaleX = 1f + edit * .06f; scaleY = scaleX }
+                    .clip(Blob(10, .06f + edit * .03f, turn)).background(Accent.copy(.35f + edit * .35f)))
                 Avatar(140, Modifier.clip(CircleShape).pressable(pick), CircleShape)
+                // в режиме правки аватарка затемняется и предлагает сменить фото
+                Box(Modifier.size(140.dp).graphicsLayer { alpha = edit * .45f }.clip(CircleShape).background(Color.Black))
+                Icon(Icons.Rounded.AddPhotoAlternate, null, Modifier.size(40.dp).graphicsLayer {
+                    alpha = edit; scaleX = .6f + edit * .4f; scaleY = scaleX
+                }, Color.White)
+                if (editing) Box(Modifier.size(140.dp).clip(CircleShape).pressable(pick))
                 Box(Modifier.align(Alignment.BottomEnd).size(44.dp).pressable(pick).clip(CircleShape).background(Plum), Alignment.Center) {
                     Icon(Icons.Rounded.PhotoCamera, "Выбрать из галереи", Modifier.size(20.dp), Color.White)
                 }
             }
-            Box(Modifier.padding(top = 14.dp)) {
-                if (editing) BasicTextField(Me.name, { Me.name = it }, singleLine = true, cursorBrush = SolidColor(Accent),
-                    textStyle = TextStyle(Color.White, 32.sp, FontWeight.Bold, textAlign = TextAlign.Center))
-                else Reveal(Me.name, 32, Color.White, true)
+            AnimatedContent(editing, Modifier.padding(top = 18.dp).fillMaxWidth(), label = "name", contentAlignment = Alignment.Center,
+                transitionSpec = {
+                    slideInVertically(smooth()) { it / 2 } + appear() togetherWith slideOutVertically(smooth(220)) { -it / 2 } + vanish(150) using
+                        SizeTransform(clip = false) { _, _ -> smooth() }
+                }) { on ->
+                Box(Modifier.fillMaxWidth(), Alignment.Center) {
+                    if (on) {
+                        val focus = remember { FocusRequester() }
+                        LaunchedEffect(Unit) { focus.requestFocus() }
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color.Black.copy(.3f))
+                            .padding(16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            BasicTextField(Me.name, { Me.name = it.take(24) }, Modifier.weight(1f).focusRequester(focus),
+                                singleLine = true, cursorBrush = SolidColor(Accent),
+                                textStyle = TextStyle(Color.White, 28.sp, FontWeight.Bold, textAlign = TextAlign.Center))
+                            Icon(Icons.Rounded.Close, "Очистить", Modifier.size(24.dp).pressable { Me.name = "" }, Color.LightGray)
+                        }
+                    } else Reveal(Me.name, 32, Color.White, true)
+                }
+            }
+            AnimatedVisibility(editing, enter = expandVertically(smooth()) + appear(), exit = shrinkVertically(smooth(260)) + vanish()) {
+                Label("Нажми на аватарку, чтобы сменить фото", 13, Color.White.copy(.7f), modifier = Modifier.padding(top = 10.dp))
             }
             Box(Modifier.padding(top = 8.dp).clip(RoundedCornerShape(50)).background(Color.Black.copy(.3f)).padding(16.dp, 7.dp)) {
                 Reveal(status.title, 15, Accent, true)
@@ -112,7 +149,7 @@ fun ProfilePage(tracks: List<Track>, play: (List<Track>) -> Unit, close: () -> U
             }
         }
 
-        Column(Modifier.enter(1).padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(Card).padding(20.dp)) {
+        Column(Modifier.enter(1).graphicsLayer { alpha = 1f - edit * .65f }.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(Card).padding(20.dp)) {
             Label("Неделя", 18, bold = true)
             Label(if (total < 60000) "Включи музыку, и столбики оживут"
                 else "Чаще всего: ${days[best]}, ${week[best] * 100 / total} % прослушивания", 13, Color.Gray)
@@ -130,7 +167,7 @@ fun ProfilePage(tracks: List<Track>, play: (List<Track>) -> Unit, close: () -> U
             }
         }
 
-        Column(Modifier.enter(2)) {
+        Column(Modifier.enter(2).graphicsLayer { alpha = 1f - edit * .65f }) {
             Title("За всё время")
             val songs = log.filter { it.plays > 0 }.map { it.uri }.distinct().size
             val cells = listOf(

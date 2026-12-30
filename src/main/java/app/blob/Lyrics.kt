@@ -13,6 +13,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -46,6 +48,23 @@ fun fetchLyrics(t: Track): List<Line> = runCatching {
     else emptyList()
 }.getOrDefault(emptyList())
 
+/**
+ * Караоке-подсветка. progress — сколько строки уже спето, lit — насколько строка активна.
+ * Идёт по буквам, поэтому правильно работает и на строках с переносом.
+ */
+fun karaoke(text: String, progress: Float, lit: Float = 1f, base: Float = .28f): AnnotatedString = buildAnnotatedString {
+    val edge = 7f
+    val front = progress * (text.length + edge)
+    text.forEachIndexed { i, ch ->
+        val x = ((front - i) / edge).coerceIn(0f, 1f)
+        val a = x * x * (3 - 2 * x)
+        val crest = 4 * a * (1 - a)
+        val color = lerp(Color.White, Accent, crest * lit).copy(alpha = base + (1f - base) * a * lit)
+        val glow = Shadow(Accent.copy(alpha = (.45f * a + .45f * crest) * lit), Offset.Zero, 14f + 16f * crest)
+        withStyle(SpanStyle(color = color, shadow = glow)) { append(ch) }
+    }
+}
+
 @Composable
 fun LyricsView(p: Player, t: Track, modifier: Modifier) {
     val lines by produceState<List<Line>?>(null, t) {
@@ -69,16 +88,15 @@ fun LyricsView(p: Player, t: Track, modifier: Modifier) {
             val active = i == now || !synced
             val scale by animateFloatAsState(if (active) 1f else .92f, smooth(), label = "s")
             val soft by animateDpAsState(if (active) 0.dp else (kotlin.math.abs(i - now).coerceAtMost(4)).dp, smooth(), label = "b")
-            val end = list.getOrNull(i + 1)?.at ?: (line.at + 4000)
-            val done = if (!synced) line.text.length else if (i != now) 0
-            else (line.text.length * ((pos - line.at) / ((end - line.at) * .9f))).toInt().coerceIn(0, line.text.length)
-            Text(buildAnnotatedString {
-                withStyle(SpanStyle(Color.White)) { append(line.text.take(done)) }
-                withStyle(SpanStyle(Color.White.copy(.3f))) { append(line.text.drop(done)) }
-            }, Modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale; transformOrigin = TransformOrigin(0f, .5f) }
+            // в долгих проигрышах строка не должна заполняться еле-еле
+            val gap = (list.getOrNull(i + 1)?.at ?: (line.at + 4000)) - line.at
+            val length = minOf(gap * .9f, line.text.length * 110f + 1200f).coerceAtLeast(300f)
+            val sung = if (!synced || i < now) 1f else if (i > now) 0f else ((pos - line.at) / length).coerceIn(0f, 1f)
+            val lit by animateFloatAsState(if (active) 1f else 0f, smooth(450), label = "lit")
+            Text(if (synced) karaoke(line.text, sung, lit) else AnnotatedString(line.text), Modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale; transformOrigin = TransformOrigin(0f, .5f) }
                 .then(if (Build.VERSION.SDK_INT >= 31 && soft > 0.dp) Modifier.blur(soft, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded) else Modifier)
                 .pressable { if (synced) p.seekTo(line.at) },
-                fontSize = 30.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold)
+                color = Color.White, fontSize = 30.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold)
         }
     }
 }

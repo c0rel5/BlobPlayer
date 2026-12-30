@@ -16,11 +16,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalTime
@@ -132,12 +129,8 @@ fun LyricsSample(modifier: Modifier) {
         }) { i ->
             Column {
                 val line = lines.getOrElse(i) { "" }
-                val done = ((pos - i) * 1.25f).coerceIn(0f, 1f) * (line.length + 3)
-                Text(buildAnnotatedString {
-                    line.forEachIndexed { c, ch ->
-                        withStyle(SpanStyle(Color.White.copy(.3f + .7f * ((done - c) / 3f).coerceIn(0f, 1f)))) { append(ch) }
-                    }
-                }, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(karaoke(line, ((pos - i) * 1.2f).coerceIn(0f, 1f)), color = Color.White, fontSize = 15.sp, lineHeight = 20.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 repeat(2) { k ->
                     Label(lines.getOrElse(i + k + 1) { "" }, 14, Color.White.copy(.28f - k * .1f), true, Modifier.padding(top = 3.dp))
                 }

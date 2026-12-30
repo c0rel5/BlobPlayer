@@ -34,13 +34,16 @@ import kotlinx.coroutines.withContext
 
 /** Имя и аватарка: общие для настроек и профиля */
 object Me {
-    var name by mutableStateOf("Corei5")
+    private const val GUEST = "Гость"
+    var name by mutableStateOf(GUEST)
     var avatar by mutableStateOf<ImageBitmap?>(null)
 
     private fun prefs(c: Context) = c.getSharedPreferences("me", 0)
 
     fun load(c: Context) {
-        name = prefs(c).getString("name", "Corei5")!!
+        // прошлые версии сами записывали "Corei5", даже если имя не меняли
+        val stored = prefs(c).getString("name", null)
+        name = if (stored == null || (stored == "Corei5" && !prefs(c).getBoolean("named", false))) GUEST else stored
         val saved = prefs(c).getString("avatar", null) ?: return
         avatar = runCatching {
             // content:// остался от прошлой версии, новые аватарки лежат файлом
@@ -51,8 +54,8 @@ object Me {
     }
 
     fun rename(c: Context, value: String) {
-        name = value.trim().ifEmpty { "Corei5" }
-        prefs(c).edit().putString("name", name).apply()
+        name = value.trim().ifEmpty { GUEST }
+        prefs(c).edit().putString("name", name).putBoolean("named", name != GUEST).apply()
     }
 
     /** ImageDecoder сам учитывает поворот фото из EXIF */
