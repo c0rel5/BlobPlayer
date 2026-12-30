@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -75,6 +76,12 @@ fun LyricsView(p: Player, t: Track, modifier: Modifier) {
     LaunchedEffect(t) { while (true) { withFrameMillis { }; pos = p.currentPosition } }
     val list = lines
     if (list.isNullOrEmpty()) { Box(modifier) { Label(if (list == null) "Ищу текст…" else "Текст не найден", 24, Color.Gray) }; return }
+    // пока читаешь текст, экран не гаснет; ушёл со страницы текста — всё как обычно
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
     val synced = list[0].at >= 0
     val now = if (synced) list.indexOfLast { it.at <= pos }.coerceAtLeast(0) else -1
     val state = rememberLazyListState()

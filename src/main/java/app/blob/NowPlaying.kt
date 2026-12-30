@@ -57,6 +57,15 @@ fun NowPlaying(p: Player, t: Track, tracks: List<Track>, playing: Boolean, versi
         }) { _, d -> scope.launch { dx.snapTo(dx.value + d) } }
     }
     fun toggle() { if (p.isPlaying) p.pause() else p.play() }
+    val context = LocalContext.current
+    val cover by produceState(Accent, t.uri, Prefs.tintButtons) {
+        value = if (Prefs.tintButtons) withContext(Dispatchers.IO) { coverColor(context, t.uri) } else Accent
+    }
+    val accent by animateColorAsState(cover, smooth(600), label = "accent")
+    // значки на цветной кнопке: тот же оттенок, но тёмный
+    val onAccent = lerp(accent, Color.Black, .78f)
+    // боковые кнопки слегка подкрашиваются вместе с главной
+    val side = if (Prefs.tintButtons) accent.copy(alpha = .2f) else Color.White.copy(.12f)
     BackHandler(open) { if (page != 0) page = 0 else setOpen(false) }
 
     SharedTransitionLayout(Modifier.fillMaxSize()) {
@@ -65,9 +74,9 @@ fun NowPlaying(p: Player, t: Track, tracks: List<Track>, playing: Boolean, versi
             @Composable fun key(k: String) = Modifier.sharedBounds(rememberSharedContentState(k), this@AnimatedContent,
                 boundsTransform = morph, resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds)
             @Composable fun play(m: Modifier) = Box(key("play").then(m).pressable { toggle() }
-                .clip(RoundedCornerShape(if (playing) 24.dp else 40.dp)).background(Accent), Alignment.Center) {
+                .clip(RoundedCornerShape(if (playing) 24.dp else 40.dp)).background(accent), Alignment.Center) {
                 AnimatedContent(playing, label = "icon", transitionSpec = { scaleIn(smooth(220), .6f) + appear(220) togetherWith scaleOut(smooth(160), .6f) + vanish(160) using SizeTransform(clip = false) { _, _ -> smooth(220) } }) {
-                    Icon(if (it) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Color(0xFF0A2F55))
+                    Icon(if (it) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = onAccent)
                 }
             }
             if (s < 0) Box(Modifier.fillMaxSize().navigationBarsPadding().padding(10.dp, 0.dp, 10.dp, 86.dp), Alignment.BottomCenter) {
@@ -87,7 +96,7 @@ fun NowPlaying(p: Player, t: Track, tracks: List<Track>, playing: Boolean, versi
                     onDragEnd = { if (dy.value > 260) setOpen(false); scope.launch { dy.animateTo(0f, smooth(320)) } }
                 ) { _, d -> scope.launch { dy.snapTo((dy.value + d).coerceAtLeast(0f)) } }
             }) {
-                if (Build.VERSION.SDK_INT >= 31) Crossfade(t.uri, animationSpec = tween(800), label = "bg") {
+                if (Prefs.blur && Build.VERSION.SDK_INT >= 31) Crossfade(t.uri, animationSpec = tween(800), label = "bg") {
                     Art(it, Modifier.fillMaxSize().scale(1.4f).blur(100.dp).alpha(.5f))
                 }
                 val full = Prefs.fullCover && s == 0
@@ -131,7 +140,7 @@ fun NowPlaying(p: Player, t: Track, tracks: List<Track>, playing: Boolean, versi
                             }
                         }
                     }
-                    Seek(pos.toFloat() / dur, playing) { p.seekTo((it * dur).toLong()); pos = p.currentPosition }
+                    Seek(pos.toFloat() / dur, playing, accent) { p.seekTo((it * dur).toLong()); pos = p.currentPosition }
                     val c = LocalContext.current
                     val format by produceState("", t) { value = ""; value = withContext(Dispatchers.IO) { format(c, t.uri) } }
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -145,15 +154,15 @@ fun NowPlaying(p: Player, t: Track, tracks: List<Track>, playing: Boolean, versi
                         Box(Modifier.weight(1f), Alignment.CenterEnd) { Label(time(if (dur > 1) dur else 0), 13, Color.Gray) }
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
-                        Btn(Icons.Rounded.SkipPrevious, Modifier.weight(1f).height(72.dp), Color.White.copy(.12f)) { p.seekToPrevious() }
+                        Btn(Icons.Rounded.SkipPrevious, Modifier.weight(1f).height(72.dp), side) { p.seekToPrevious() }
                         play(Modifier.weight(1.5f).height(72.dp))
-                        Btn(Icons.Rounded.SkipNext, Modifier.weight(1f).height(72.dp), Color.White.copy(.12f)) { p.seekToNext() }
+                        Btn(Icons.Rounded.SkipNext, Modifier.weight(1f).height(72.dp), side) { p.seekToNext() }
                     }
-                    Volume()
+                    Volume(accent)
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                        val off = Color.White.copy(.12f)
+                        val off = side
                         @Composable fun key(icon: ImageVector, on: Boolean, click: () -> Unit) =
-                            Btn(icon, Modifier.size(58.dp, 50.dp), if (on) Accent else off, if (on) Color(0xFF0A2F55) else Color.White, click)
+                            Btn(icon, Modifier.size(58.dp, 50.dp), if (on) accent else off, if (on) onAccent else Color.White, click)
                         key(Icons.Rounded.FormatQuote, s == 2) { page = if (s == 2) 0 else 2 }
                         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                             key(Icons.Rounded.Shuffle, p.shuffleModeEnabled) { p.shuffleModeEnabled = !p.shuffleModeEnabled }
@@ -203,14 +212,14 @@ private fun format(c: Context, u: Uri): String = runCatching {
 }.getOrDefault("")
 
 @Composable
-private fun Volume() {
+private fun Volume(color: Color) {
     val am = LocalContext.current.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).toFloat()
     var v by remember { mutableFloatStateOf(am.getStreamVolume(AudioManager.STREAM_MUSIC) / max) }
     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.VolumeDown, null, tint = Color.Gray)
         Box(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Seek(v, false) { v = it.coerceIn(0f, 1f); am.setStreamVolume(AudioManager.STREAM_MUSIC, (v * max).toInt(), 0) }
+            Seek(v, false, color) { v = it.coerceIn(0f, 1f); am.setStreamVolume(AudioManager.STREAM_MUSIC, (v * max).toInt(), 0) }
         }
         Icon(Icons.Rounded.VolumeUp, null, tint = Color.Gray)
     }

@@ -57,6 +57,8 @@ object Prefs {
     var fullCover by mutableStateOf(false)
     var lyrics by mutableStateOf(true)
     var dynamic by mutableStateOf(true)
+    var blur by mutableStateOf(true)
+    var tintButtons by mutableStateOf(true)
     var ui by mutableFloatStateOf(1f)
     var cover by mutableFloatStateOf(.88f)
     /** выбранные расширения в медиатеке, пусто = все */
@@ -65,12 +67,14 @@ object Prefs {
     fun load(c: Context) = c.getSharedPreferences("p", 0).run {
         snow = getBoolean("snow", true); hideBar = getBoolean("bar", false); grid = getBoolean("grid", false); fullCover = getBoolean("full", false)
         lyrics = getBoolean("lyrics", true); dynamic = getBoolean("dyn", true)
+        blur = getBoolean("blur", true); tintButtons = getBoolean("tintBtn", true)
         ui = getFloat("ui", 1f); cover = getFloat("cover", .88f)
         formats = getStringSet("formats", emptySet())!!.toSet()
     }
 
     fun save(c: Context) = c.getSharedPreferences("p", 0).edit().putBoolean("snow", snow).putBoolean("bar", hideBar).putBoolean("grid", grid)
         .putBoolean("full", fullCover).putBoolean("lyrics", lyrics).putBoolean("dyn", dynamic)
+        .putBoolean("blur", blur).putBoolean("tintBtn", tintButtons)
         .putFloat("ui", ui).putFloat("cover", cover).putStringSet("formats", formats).apply()
 }
 
@@ -337,6 +341,11 @@ private fun MockButtons() = Row(horizontalArrangement = Arrangement.spacedBy(10.
 private fun Content(i: Int, p: Player, tracks: List<Track>) {
     when (i) {
         0 -> {
+            Section("Плеер")
+            Group {
+                Toggle(Icons.Rounded.BlurOn, "Размытый фон", "Обложка песни позади плеера", Prefs.blur) { Prefs.blur = it }
+                Toggle(Icons.Rounded.ColorLens, "Кнопки под цвет обложки", "Пауза, перемотка и переключатели", Prefs.tintButtons) { Prefs.tintButtons = it }
+            }
             Section("Цвет")
             Group {
                 Toggle(Icons.Rounded.Palette, "Динамический цвет", "Брать цвета из обложки", Prefs.dynamic) { Prefs.dynamic = it }

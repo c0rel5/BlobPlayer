@@ -42,13 +42,6 @@ import java.net.URL
 import java.net.URLEncoder
 import kotlin.math.*
 
-private fun tint(c: Context, u: Uri): Color = runCatching {
-    val one = android.graphics.Bitmap.createScaledBitmap(c.contentResolver.loadThumbnail(u, Size(100, 100), null), 1, 1, true)
-    val hsv = FloatArray(3)
-    android.graphics.Color.colorToHSV(one.getPixel(0, 0), hsv)
-    Color.hsv(hsv[0], if (hsv[1] < .08f) 0f else .35f, 1f)
-}.getOrDefault(Accent)
-
 private fun meta(c: Context, u: Uri): String = runCatching {
     c.contentResolver.query(u, arrayOf(MediaStore.Audio.Media.ALBUM), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
 }.getOrNull() ?: ""
@@ -64,7 +57,7 @@ fun Detail(p: Player, list: List<Track>, start: Int, modifier: Modifier, play: (
     val t = list[pager.currentPage.coerceIn(list.indices)]
     BackHandler(onBack = close)
     val raw by produceState(Accent, t, Prefs.dynamic) {
-        value = if (Prefs.dynamic) withContext(Dispatchers.IO) { tint(c, t.uri) } else Accent
+        value = if (Prefs.dynamic) withContext(Dispatchers.IO) { coverColor(c, t.uri) } else Accent
     }
     val color by animateColorAsState(raw, tween(500), label = "tint")
     val album by produceState("", t) { value = withContext(Dispatchers.IO) { meta(c, t.uri) } }

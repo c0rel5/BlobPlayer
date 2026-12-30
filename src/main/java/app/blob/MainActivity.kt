@@ -354,7 +354,7 @@ fun TrackRow(t: Track, active: Boolean, modifier: Modifier, onArt: (() -> Unit)?
 }
 
 @Composable
-fun Seek(value: Float, wavy: Boolean, onSeek: (Float) -> Unit) {
+fun Seek(value: Float, wavy: Boolean, color: Color = Accent, onSeek: (Float) -> Unit) {
     var drag by remember { mutableStateOf<Float?>(null) }
     val seek by rememberUpdatedState(onSeek)
     val phase by rememberInfiniteTransition(label = "wv").animateFloat(0f, 2 * PI.toFloat(),
@@ -378,8 +378,8 @@ fun Seek(value: Float, wavy: Boolean, onSeek: (Float) -> Unit) {
             if (px == 0f) path.moveTo(px, py) else path.lineTo(px, py)
             px += 3f
         }
-        drawPath(path, Accent, style = androidx.compose.ui.graphics.drawscope.Stroke(5.dp.toPx(), cap = StrokeCap.Round))
-        drawLine(Accent, Offset(x, 4f), Offset(x, size.height - 4f), 4.dp.toPx(), StrokeCap.Round)
+        drawPath(path, color, style = androidx.compose.ui.graphics.drawscope.Stroke(5.dp.toPx(), cap = StrokeCap.Round))
+        drawLine(color, Offset(x, 4f), Offset(x, size.height - 4f), 4.dp.toPx(), StrokeCap.Round)
     }
 }
 
