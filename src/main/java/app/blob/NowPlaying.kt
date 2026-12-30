@@ -64,8 +64,8 @@ fun NowPlaying(p: Player, t: Track, tracks: List<Track>, playing: Boolean, versi
     val accent by animateColorAsState(cover, smooth(600), label = "accent")
     // значки на цветной кнопке: тот же оттенок, но тёмный
     val onAccent = lerp(accent, Color.Black, .78f)
-    // боковые кнопки слегка подкрашиваются вместе с главной
-    val side = if (Prefs.tintButtons) accent.copy(alpha = .2f) else Color.White.copy(.12f)
+    // обычные кнопки всегда нейтральные, цвет только у тех, что и так были цветными
+    val side = Color.White.copy(.12f)
     BackHandler(open) { if (page != 0) page = 0 else setOpen(false) }
 
     SharedTransitionLayout(Modifier.fillMaxSize()) {
