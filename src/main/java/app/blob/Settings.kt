@@ -15,6 +15,7 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -40,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
@@ -279,36 +281,34 @@ private fun Preview(i: Int, modifier: Modifier, tracks: List<Track>, track: Trac
     }
 }
 
-/** Мини-плеер в карточке: повторяет выбранный вид обложки и плавно переключается между ними */
+/** Мини-плеер в карточке: обложка плавно разворачивается в полноэкранную и обратно */
 @Composable
 private fun PlayerMock(track: Track?, modifier: Modifier, t: Float) {
-    Crossfade(Prefs.fullCover, modifier, tween(400), label = "mock") { full ->
-        if (full) Box(Modifier.fillMaxSize().background(Color.Black)) {
-            // как в плеере: обложка от края до края и растворяется снизу
-            Art(track?.uri, Modifier.align(Alignment.TopCenter).fillMaxWidth().fillMaxHeight(.72f)
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    drawRect(Brush.verticalGradient(.5f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
-                })
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp, 0.dp, 10.dp, 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                MockTitle(track, Modifier.fillMaxWidth())
-                MockBar(Modifier.fillMaxWidth(), t)
-                MockButtons()
-            }
-        } else BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF10233F)).padding(8.dp), Alignment.Center) {
-            // под обложкой всегда остаётся место для названия, полоски и кнопок
-            val room = minOf(maxHeight - 46.dp, maxWidth * .72f).coerceAtLeast(24.dp)
-            val art by animateDpAsState(room * Prefs.cover, smooth(), label = "art")
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.height(room), Alignment.Center) {
-                    Art(track?.uri, Modifier.size(art).clip(RoundedCornerShape(12.dp)))
-                }
-                MockTitle(track, Modifier.padding(top = 3.dp).widthIn(max = maxOf(art, 96.dp)))
-                MockBar(Modifier.width(maxOf(art, 72.dp)), t)
-                MockButtons()
-            }
+    val k by animateFloatAsState(if (Prefs.fullCover) 1f else 0f, smooth(550), label = "full")
+    val f = k.coerceIn(0f, 1f)
+    BoxWithConstraints(modifier.background(lerp(Color(0xFF10233F), Color.Black, f))) {
+        fun mix(a: Dp, b: Dp) = a + (b - a) * f
+        // высота названия, полоски и кнопок
+        val controls = 46.dp
+        val room = minOf(maxHeight - 16.dp - controls, (maxWidth - 16.dp) * .72f).coerceAtLeast(24.dp)
+        val art by animateDpAsState(room * Prefs.cover, smooth(), label = "art")
+        val top = (maxHeight - room - controls) / 2
+        val wide = mix(maxOf(art, 96.dp).coerceAtMost(maxWidth), maxWidth - 20.dp)
+        Art(track?.uri, Modifier.align(Alignment.TopCenter).offset(y = mix(top + (room - art) / 2, 0.dp))
+            .size(mix(art, maxWidth), mix(art, maxHeight * .72f))
+            .graphicsLayer {
+                compositingStrategy = CompositingStrategy.Offscreen
+                shape = RoundedCornerShape(12.dp.toPx() * (1 - f)); clip = true
+            }.drawWithContent {
+                drawContent()
+                drawRect(Brush.verticalGradient(.5f to Color.Black, 1f to Color.Black.copy(1 - f)), blendMode = BlendMode.DstIn)
+            })
+        Column(Modifier.align(Alignment.TopCenter).offset(y = mix(top + room, maxHeight - controls - 4.dp)).width(wide),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            // название переезжает из центра к левому краю, как в плеере
+            Box(Modifier.fillMaxWidth().padding(top = 3.dp), BiasAlignment(-f, 0f)) { MockTitle(track, Modifier) }
+            MockBar(Modifier.width(mix(maxOf(art, 72.dp).coerceAtMost(wide), wide)), t)
+            MockButtons()
         }
     }
 }
