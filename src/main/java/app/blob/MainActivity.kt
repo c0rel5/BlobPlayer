@@ -110,12 +110,14 @@ private val covers = object : android.util.LruCache<Uri, ImageBitmap>(32 * 1024)
 }
 
 @Composable
-fun Art(uri: Uri?, modifier: Modifier) {
+fun Art(uri: Uri?, modifier: Modifier, px: Int = 600) {
     val c = LocalContext.current
-    val img by produceState<ImageBitmap?>(uri?.let { covers.get(it) }, uri) {
-        value = uri?.let { covers.get(it) } ?: withContext(Dispatchers.IO) {
-            runCatching { c.contentResolver.loadThumbnail(uri!!, Size(600, 600), null).asImageBitmap() }.getOrNull()
-                ?.also { covers.put(uri!!, it) }
+    // крупные копии лежат в кэше отдельно от обычных
+    val key = if (px == 600) uri else uri?.buildUpon()?.fragment("$px")?.build()
+    val img by produceState<ImageBitmap?>(key?.let { covers.get(it) } ?: uri?.let { covers.get(it) }, key) {
+        value = key?.let { covers.get(it) } ?: withContext(Dispatchers.IO) {
+            runCatching { c.contentResolver.loadThumbnail(uri!!, Size(px, px), null).asImageBitmap() }.getOrNull()
+                ?.also { covers.put(key!!, it) }
         }
     }
     Box(modifier.background(Color(0xFF28303F)), Alignment.Center) {
