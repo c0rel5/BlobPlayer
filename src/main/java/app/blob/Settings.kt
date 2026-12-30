@@ -24,11 +24,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -368,7 +371,25 @@ private fun Content(i: Int, p: Player, tracks: List<Track>) {
             val c = LocalContext.current
             val version = remember { c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: "" }
             Group { Info(Icons.Rounded.Info, "Версия", version) }
+            Section("Автор")
+            Author()
         }
+    }
+}
+
+/** Автор приложения, по нажатию открывается GitHub */
+@Composable
+private fun Author() {
+    val links = LocalUriHandler.current
+    Row(Modifier.fillMaxWidth().pressable { runCatching { links.openUri("https://github.com/c0rel5") } }
+        .clip(RoundedCornerShape(28.dp)).background(Card).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Image(painterResource(R.drawable.author), null, Modifier.size(60.dp).clip(RoundedCornerShape(50)),
+            contentScale = ContentScale.Crop)
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            Label("Corei5", 20, bold = true)
+            Label("github.com/c0rel5", 14, Accent)
+        }
+        Icon(Icons.Rounded.ChevronRight, "Открыть GitHub", Modifier.padding(end = 8.dp), Color.Gray)
     }
 }
 
