@@ -28,13 +28,6 @@ private fun fft(re: FloatArray, im: FloatArray) {
     }
 }
 
-private fun flacBits(c: Context, u: Uri) = runCatching {
-    c.contentResolver.openInputStream(u)!!.use { s ->
-        val b = ByteArray(26); java.io.DataInputStream(s).readFully(b)
-        if (String(b, 0, 4) == "fLaC") (((b[20].toInt() and 1) shl 4) or ((b[21].toInt() and 0xF0) shr 4)) + 1 else 0
-    }
-}.getOrDefault(0)
-
 /** Декодирует весь файл: спектрограмма, уровни и клиппинг */
 fun analyze(c: Context, u: Uri, alive: () -> Boolean): Report? = runCatching {
     val x = MediaExtractor(); x.setDataSource(c, u, null); x.selectTrack(0)
@@ -81,7 +74,7 @@ fun analyze(c: Context, u: Uri, alive: () -> Boolean): Report? = runCatching {
             if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
         }
         fun db(v: Double) = (20 * log10(v / 32768 + 1e-9)).toFloat()
-        Report(grid, db(sqrt(sum / count.coerceAtLeast(1))), db(peak.toDouble()), clipped, rate, flacBits(c, u),
+        Report(grid, db(sqrt(sum / count.coerceAtLeast(1))), db(peak.toDouble()), clipped, rate, c.contentResolver.openInputStream(u)?.use { readHeader(it)?.bits } ?: 0,
             mime.substringAfter('/').uppercase(), (bytes * 8000 / dur).toInt())
     } finally { codec.release(); x.release() }
 }.getOrNull()

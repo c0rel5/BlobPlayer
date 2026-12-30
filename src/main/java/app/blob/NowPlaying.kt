@@ -118,10 +118,14 @@ fun NowPlaying(p: Player, t: Track, tracks: List<Track>, playing: Boolean, versi
                     }
                     Seek(pos.toFloat() / dur, playing) { p.seekTo((it * dur).toLong()); pos = p.currentPosition }
                     val c = LocalContext.current
-                    val format by produceState("", t) { value = withContext(Dispatchers.IO) { format(c, t.uri) } }
+                    val format by produceState("", t) { value = ""; value = withContext(Dispatchers.IO) { format(c, t.uri) } }
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                         Label(time(pos), 13, Color.Gray)
-                        Box(Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(.08f)).padding(16.dp, 8.dp)) { Label(format, 13, Color.LightGray) }
+                        Row(Modifier.graphicsLayer { alpha = if (format.isEmpty()) 0f else 1f }.clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(.08f)).padding(14.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.GraphicEq, null, Modifier.padding(end = 8.dp).size(16.dp), Color.LightGray)
+                            Label(format, 13, Color.LightGray)
+                        }
                         Label(time(if (dur > 1) dur else 0), 13, Color.Gray)
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
@@ -149,12 +153,33 @@ fun NowPlaying(p: Player, t: Track, tracks: List<Track>, playing: Boolean, versi
     }
 }
 
+/** «FLAC · 16-bit · 44.1 kHz»; у сжатых форматов разрядности нет, поэтому без неё */
 private fun format(c: Context, u: Uri): String = runCatching {
-    val x = MediaExtractor()
-    try {
-        x.setDataSource(c, u, null); val f = x.getTrackFormat(0)
-        f.getString(MediaFormat.KEY_MIME)!!.substringAfter('/').uppercase() + " · " + f.getInteger(MediaFormat.KEY_SAMPLE_RATE) / 1000f + " kHz"
-    } finally { x.release() }
+    var info = c.contentResolver.openInputStream(u)?.use { readHeader(it) }
+    if (info == null) {
+        val x = MediaExtractor()
+        try {
+            x.setDataSource(c, u, null); val f = x.getTrackFormat(0)
+            var rate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            var bits = 0
+            val name = when (val sub = f.getString(MediaFormat.KEY_MIME)!!.substringAfter('/').lowercase()) {
+                "mpeg" -> "MP3"
+                "mp4a-latm" -> "AAC"
+                else -> sub.uppercase()
+            }
+            // у ALAC разрядность и частота лежат в настройках декодера
+            val cfg = if (name == "ALAC") f.getByteBuffer("csd-0") else null
+            if (cfg != null && cfg.remaining() >= 24) {
+                val start = cfg.position() + if (cfg.remaining() >= 28) 4 else 0
+                bits = cfg.get(start + 5).toInt()
+                rate = cfg.getInt(start + 20)
+            }
+            info = AudioInfo(name, rate, bits)
+        } finally { x.release() }
+    }
+    val (name, rate, bits) = info!!
+    val khz = if (rate % 1000 == 0) "${rate / 1000}" else "${rate / 1000f}"
+    listOfNotNull(name, if (bits > 0) "$bits-bit" else null, "$khz kHz").joinToString("  ·  ")
 }.getOrDefault("")
 
 @Composable
