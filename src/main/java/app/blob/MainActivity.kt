@@ -244,13 +244,21 @@ fun App(p: Player, tracks: List<Track>) {
             tab != 2 && formats.isNotEmpty() -> tracks.filter { it.ext in formats }
             else -> tracks
         }
+        // цвет большой кнопки считаем здесь, чтобы он не сбрасывался, пока карточка уезжает за экран
+        val hero = current?.takeIf { it in shown } ?: shown.firstOrNull()
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val heroCover by produceState(Accent, hero?.uri, Prefs.tintButtons) {
+            val uri = hero?.uri
+            value = if (Prefs.tintButtons && uri != null) withContext(Dispatchers.IO) { coverColor(context, uri) } else Accent
+        }
+        val heroColor by animateColorAsState(heroCover, smooth(600), label = "hero")
+        val heroIcon = if (Prefs.tintButtons) lerp(heroColor, Color.Black, .78f) else Color(0xFF12325C)
         LazyColumn(
             Modifier.fillMaxSize().hazeSource(haze).background(Color.Black),
             contentPadding = PaddingValues(16.dp, 110.dp, 16.dp, 210.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            if (tab == 0 && shown.isNotEmpty()) item {
-                val hero = current?.takeIf { it in shown } ?: shown[0]
+            if (tab == 0 && hero != null) item {
                 Box(Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(32.dp))) {
                     Art(hero.uri, Modifier.fillMaxSize().landing("hero", hero.uri, 32.dp))
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xDD000000)))))
@@ -261,8 +269,8 @@ fun App(p: Player, tracks: List<Track>) {
                         infiniteRepeatable(tween(12000, easing = LinearEasing)), label = "a")
                     Box(Modifier.align(Alignment.BottomEnd).padding(16.dp).size(68.dp)
                         .pressable { if (current == hero) toggle() else play(shown, 0) }
-                        .clip(Blob(turn = spin)).background(Accent), Alignment.Center) {
-                        Icon(if (playing && current == hero) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Color(0xFF12325C))
+                        .clip(Blob(turn = spin)).background(heroColor), Alignment.Center) {
+                        Icon(if (playing && current == hero) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = heroIcon)
                     }
                 }
             }

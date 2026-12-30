@@ -79,6 +79,9 @@ fun Detail(p: Player, list: List<Track>, start: Int, modifier: Modifier, play: (
         val w = constraints.maxWidth.toFloat()
         val range = w - top - with(d) { 70.dp.toPx() }
         fun f() = (scroll.value / range).coerceIn(0f, 1f)
+        // кнопка проворачивается вместе с пальцем: и при прокрутке, и при листании песен
+        val step = with(d) { 160.dp.toPx() }
+        fun turn() = scroll.value / step + (pager.currentPage + pager.currentPageOffsetFraction) * (PI.toFloat() / 2)
         Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
             Box(Modifier.zIndex(1f).fillMaxWidth().aspectRatio(1f)) {
                 Box(Modifier.fillMaxWidth().height(with(d) { (top + 70.dp.toPx()).toDp() })
@@ -96,7 +99,8 @@ fun Detail(p: Player, list: List<Track>, start: Int, modifier: Modifier, play: (
                     translationX = w - 120.dp.toPx() + f() * 52.dp.toPx()
                     val from = w - 72.dp.toPx()
                     translationY = scroll.value + from * (1 - f()) - scroll.value * 0f + f() * (top + 8.dp.toPx())
-                }.clip(Blob()).background(Color.Black).padding(8.dp).pressable { play(pager.currentPage) }.clip(Blob()).background(color),
+                }.graphicsLayer { shape = Blob(turn = turn()); clip = true }.background(Color.Black).padding(8.dp)
+                    .pressable { play(pager.currentPage) }.graphicsLayer { shape = Blob(turn = turn()); clip = true }.background(color),
                     Alignment.Center) { Icon(Icons.Rounded.PlayArrow, null, Modifier.size(34.dp), Color(0xFF2A1F38)) }
             }
             Column(Modifier.padding(12.dp).padding(top = 28.dp, bottom = 220.dp), Arrangement.spacedBy(4.dp)) {
