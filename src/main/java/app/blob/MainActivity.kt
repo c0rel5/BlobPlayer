@@ -59,17 +59,18 @@ val Accent = Color(0xFFA8C7FF)
 val Card = Color(0xFF151517)
 val Plum = Color(0xFF563E5C)
 
-data class Track(val uri: Uri, val title: String, val artist: String, val album: String, val duration: Long, val mime: String)
+data class Track(val uri: Uri, val title: String, val artist: String, val album: String, val duration: Long, val mime: String, val ext: String)
 
 fun loadTracks(c: Context): List<Track> {
     val base = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
     val cols = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,
-        MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.MIME_TYPE)
+        MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.MIME_TYPE,
+        MediaStore.Audio.Media.DISPLAY_NAME)
     return c.contentResolver.query(base, cols, "${MediaStore.Audio.Media.IS_MUSIC}!=0", null,
         "${MediaStore.Audio.Media.DATE_ADDED} DESC")?.use { q ->
         buildList {
             while (q.moveToNext()) add(Track(ContentUris.withAppendedId(base, q.getLong(0)),
-                q.getString(1) ?: "Без названия", q.getString(2) ?: "Неизвестен", q.getString(3) ?: "", q.getLong(4), q.getString(5) ?: ""))
+                q.getString(1) ?: "Без названия", q.getString(2) ?: "Неизвестен", q.getString(3) ?: "", q.getLong(4), q.getString(5) ?: "", (q.getString(6) ?: "").substringAfterLast('.', "").lowercase()))
         }
     } ?: emptyList()
 }
@@ -155,6 +156,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         Prefs.load(this)
         Me.load(this)
+        Landing.spots.clear()
+        Landing.active = savedInstanceState == null
         val future = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlayerService::class.java))).buildAsync()
         future.addListener({ player = future.get() }, ContextCompat.getMainExecutor(this))
         setContent {
@@ -185,7 +188,7 @@ class MainActivity : ComponentActivity() {
                     }
                     if (Prefs.snow) Snow()
                     var splash by remember { mutableStateOf(savedInstanceState == null) }
-                    if (splash) Splash(tracks.orEmpty()) { splash = false }
+                    if (splash) Splash { splash = false }
                 }
             }
         }
@@ -232,7 +235,12 @@ fun App(p: Player, tracks: List<Track>) {
     fun toggle() { if (p.isPlaying) p.pause() else p.play() }
 
     Box(Modifier.fillMaxSize()) {
-        val shown = if (tab == 2) tracks.filter { "${it.title} ${it.artist}".contains(query, true) } else tracks
+        val formats = activeFormats(tracks)
+        val shown = when {
+            tab == 2 -> tracks.filter { "${it.title} ${it.artist}".contains(query, true) }
+            tab == 1 && formats.isNotEmpty() -> tracks.filter { it.ext in formats }
+            else -> tracks
+        }
         LazyColumn(
             Modifier.fillMaxSize().hazeSource(haze).background(Color.Black),
             contentPadding = PaddingValues(16.dp, 110.dp, 16.dp, 210.dp),
@@ -241,7 +249,7 @@ fun App(p: Player, tracks: List<Track>) {
             if (tab == 0 && tracks.isNotEmpty()) item {
                 val hero = current ?: tracks[0]
                 Box(Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(32.dp))) {
-                    Art(hero.uri, Modifier.fillMaxSize())
+                    Art(hero.uri, Modifier.fillMaxSize().landing("hero", hero.uri, 32.dp))
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xDD000000)))))
                     Column(Modifier.align(Alignment.BottomStart).padding(20.dp).padding(end = 80.dp)) {
                         Label(hero.title, 24, bold = true); Label(hero.artist, 14, Color.LightGray)
@@ -261,14 +269,17 @@ fun App(p: Player, tracks: List<Track>) {
             }
             if (tab == 0) item {
                 androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(tracks.filter { it.album.isNotBlank() }.distinctBy { it.album }) { t ->
+                    val albums = tracks.filter { it.album.isNotBlank() }.distinctBy { it.album }
+                    itemsIndexed(albums) { n, t ->
                         Column(Modifier.width(150.dp).pressable { album = t.album }) {
-                            Art(t.uri, Modifier.size(150.dp).clip(RoundedCornerShape(24.dp)))
+                            Art(t.uri, Modifier.size(150.dp).then(if (n < 3) Modifier.landing("album$n", t.uri, 24.dp) else Modifier)
+                                .clip(RoundedCornerShape(24.dp)))
                             Label(t.album, bold = true); Label(t.artist, 12, Color.Gray)
                         }
                     }
                 }
             }
+            if (tab == 1) item { FormatChips(tracks) }
             if (tab == 2) item {
                 BasicTextField(query, { query = it }, singleLine = true, textStyle = TextStyle(Color.White, 18.sp),
                     cursorBrush = SolidColor(Accent),
@@ -287,7 +298,8 @@ fun App(p: Player, tracks: List<Track>) {
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             } else itemsIndexed(shown) { i, t ->
-                TrackRow(t, t == current, Modifier.animateItem(smooth(), smooth(), smooth(200)), { detail = shown to i }) { play(shown, i) }
+                TrackRow(t, t == current, Modifier.animateItem(smooth(), smooth(), smooth(200)), { detail = shown to i },
+                    if (tab == 0 && i < 3) "row$i" else null) { play(shown, i) }
             }
         }
 
@@ -298,7 +310,8 @@ fun App(p: Player, tracks: List<Track>) {
         Label(listOf("Главная", "Медиатека", "Поиск")[tab], 28, bold = true,
             modifier = Modifier.statusBarsPadding().padding(20.dp, 10.dp))
         Btn(Icons.Rounded.Settings, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp, 6.dp).size(48.dp)) { settings = true }
-        Btn(Icons.Rounded.Person, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 6.dp, end = 68.dp).size(48.dp)) { profile = true }
+        Avatar(48, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 6.dp, end = 68.dp).pressable { profile = true },
+            RoundedCornerShape(50))
         album?.let { name ->
             val songs = tracks.filter { it.album == name }
             if (songs.isNotEmpty()) AlbumPage(songs, Modifier.hazeSource(haze), { i, mix -> p.shuffleModeEnabled = mix; play(songs, i) }) { album = null }
@@ -325,10 +338,11 @@ fun App(p: Player, tracks: List<Track>) {
 }
 
 @Composable
-fun TrackRow(t: Track, active: Boolean, modifier: Modifier, onArt: (() -> Unit)? = null, onClick: () -> Unit) {
+fun TrackRow(t: Track, active: Boolean, modifier: Modifier, onArt: (() -> Unit)? = null, land: String? = null, onClick: () -> Unit) {
     Row(modifier.fillMaxWidth().pressable(onClick).clip(RoundedCornerShape(20.dp))
         .background(if (active) Color(0xFFD6D6DA) else Card).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Art(t.uri, Modifier.size(52.dp).then(if (onArt != null) Modifier.pressable(onArt) else Modifier).clip(if (active) Blob() else RoundedCornerShape(14.dp)))
+        Art(t.uri, Modifier.size(52.dp).then(if (onArt != null) Modifier.pressable(onArt) else Modifier)
+            .then(if (land != null) Modifier.landing(land, t.uri, 14.dp) else Modifier).clip(if (active) Blob() else RoundedCornerShape(14.dp)))
         Column(Modifier.padding(start = 14.dp)) {
             Label(t.title, color = if (active) Color.Black else Color.White, bold = true)
             Label(t.artist, 13, Color.Gray)

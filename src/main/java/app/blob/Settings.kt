@@ -53,16 +53,19 @@ object Prefs {
     var dynamic by mutableStateOf(true)
     var ui by mutableFloatStateOf(1f)
     var cover by mutableFloatStateOf(.88f)
+    /** выбранные расширения в медиатеке, пусто = все */
+    var formats by mutableStateOf(emptySet<String>())
 
     fun load(c: Context) = c.getSharedPreferences("p", 0).run {
         snow = getBoolean("snow", true); hideBar = getBoolean("bar", false); grid = getBoolean("grid", false); fullCover = getBoolean("full", false)
         lyrics = getBoolean("lyrics", true); dynamic = getBoolean("dyn", true)
         ui = getFloat("ui", 1f); cover = getFloat("cover", .88f)
+        formats = getStringSet("formats", emptySet())!!.toSet()
     }
 
     fun save(c: Context) = c.getSharedPreferences("p", 0).edit().putBoolean("snow", snow).putBoolean("bar", hideBar).putBoolean("grid", grid)
         .putBoolean("full", fullCover).putBoolean("lyrics", lyrics).putBoolean("dyn", dynamic)
-        .putFloat("ui", ui).putFloat("cover", cover).apply()
+        .putFloat("ui", ui).putFloat("cover", cover).putStringSet("formats", formats).apply()
 }
 
 /** Эквалайзер живёт в том же процессе, что и сервис */
@@ -109,6 +112,7 @@ fun Settings(p: Player, tracks: List<Track>, current: Track?, openProfile: () ->
         if (open < 0) close() else scope.launch { progress.animateTo(0f, smooth(380)); open = -1 }
     }
     BackHandler { if (open < 0 && query != null) query = null else leave() }
+    LaunchedEffect(tracks, Prefs.formats, Prefs.lyrics, Sample.seed) { Sample.load(tracks) }
 
     Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures { } }
         .onGloballyPositioned { origin = it.positionInRoot() }) {
@@ -121,10 +125,6 @@ fun Settings(p: Player, tracks: List<Track>, current: Track?, openProfile: () ->
                 .graphicsLayer { alpha = if (open == i) 0f else 1f }
                 .pressable { show(i) }.clip(RoundedCornerShape(32.dp)).background(back(i))) {
                 TileBody(i, pages[i].wide, tracks, track)
-                if (i == 0) Box(Modifier.align(Alignment.BottomEnd).padding(10.dp).size(52.dp).pressable { Prefs.snow = !Prefs.snow }
-                    .clip(RoundedCornerShape(50)).background(if (Prefs.snow) Accent else Color(0xFF475569)), Alignment.Center) {
-                    Icon(Icons.Rounded.AcUnit, "Снег", tint = if (Prefs.snow) Dark else Color.White)
-                }
             }
             val q = query
             if (q != null) BasicTextField(q, { query = it }, singleLine = true, textStyle = TextStyle(Color.White, 18.sp),
@@ -179,6 +179,8 @@ private fun SubPage(i: Int, from: Rect, progress: () -> Float, p: Player, tracks
     val top = status + with(d) { 74.dp.roundToPx() }
     val full = 232.dp
     val small = 156.dp
+    // невидимую плитку убираем, чтобы её кнопки не ловили нажатия
+    val early by remember { derivedStateOf { progress() < .5f } }
 
     Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black.copy(progress())) }.pointerInput(Unit) { detectTapGestures { } }) {
         Column(Modifier.fillMaxSize().padding(top = with(d) { top.toDp() }).graphicsLayer {
@@ -197,10 +199,10 @@ private fun SubPage(i: Int, from: Rect, progress: () -> Float, p: Player, tracks
             layout(c.maxWidth, c.maxHeight) { placed.place(mix(from.left, side), mix(from.top, top)) }
         }.clip(RoundedCornerShape(32.dp)).background(back(i))) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1 - progress() * 2).coerceIn(0f, 1f) }) {
-                TileBody(i, pages[i].wide, tracks, track)
+                if (early) TileBody(i, pages[i].wide, tracks, track)
             }
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = (progress() * 2 - 1).coerceIn(0f, 1f) }.padding(14.dp), Alignment.Center) {
-                Preview(i, Modifier.fillMaxHeight().width(if (i in listOf(0, 1, 2)) 184.dp else 300.dp), tracks, track)
+                Preview(i, Modifier.fillMaxHeight().width(if (i == 0) 124.dp else if (i == 1 || i == 2) 184.dp else 300.dp), tracks, track)
             }
         }
     }
@@ -214,7 +216,8 @@ private fun TileBody(i: Int, wide: Boolean, tracks: List<Track>, track: Track?) 
         Text(pages[i].sub, color = Color.White.copy(.7f), fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2,
             overflow = TextOverflow.Ellipsis)
     }
-    if (wide) Row(Modifier.fillMaxSize().padding(14.dp), verticalAlignment = Alignment.Bottom) {
+    if (i == 0) AppearanceTile(track)
+    else if (wide) Row(Modifier.fillMaxSize().padding(14.dp), verticalAlignment = Alignment.Bottom) {
         texts(Modifier.weight(1f).padding(start = 8.dp, bottom = 6.dp, end = 8.dp))
         Preview(i, Modifier.width(140.dp).fillMaxHeight(), tracks, track)
     } else Column(Modifier.fillMaxSize().padding(14.dp)) {
@@ -230,14 +233,7 @@ private fun Preview(i: Int, modifier: Modifier, tracks: List<Track>, track: Trac
         infiniteRepeatable(tween(6000, easing = LinearEasing)), label = "t")
     val phone = modifier.clip(RoundedCornerShape(22.dp))
     when (i) {
-        0 -> Column(phone.background(Color.Black).padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            val hour = remember { LocalTime.now().hour }
-            Label(if (hour < 5) "Доброй ночи" else if (hour < 12) "Доброе утро" else if (hour < 18) "Добрый день" else "Добрый вечер",
-                11, bold = true)
-            Art(track?.uri, Modifier.padding(vertical = 8.dp).weight(1f).aspectRatio(1f, true).clip(RoundedCornerShape(16.dp)))
-            Label(track?.title ?: "Нет музыки", 10, bold = true)
-            Label(track?.artist ?: "", 9, Color.Gray)
-        }
+        0 -> PhoneMock(track, modifier)
         1 -> Column(phone.background(Color.Black).padding(10.dp), Arrangement.SpaceEvenly) {
             repeat(4) { k ->
                 val s = tracks.getOrNull(k)
@@ -271,21 +267,7 @@ private fun Preview(i: Int, modifier: Modifier, tracks: List<Track>, track: Trac
                 drawCircle(Color.White, 5.dp.toPx(), Offset(head, 8.dp.toPx()))
             }
         }
-        5 -> Column(modifier.padding(6.dp), Arrangement.Center) {
-            val lines = listOf("Свет в окне", "гаснет не спеша,", "а музыка играет")
-            val now = t / 6.283f * lines.size
-            lines.forEachIndexed { k, line ->
-                val done = (now - k).coerceIn(0f, 1f) * (line.length + 3)
-                // в конце круга всё плавно гаснет, чтобы повтор был без скачка
-                val fade = ((lines.size - now) / .3f).coerceIn(0f, 1f)
-                Text(buildAnnotatedString {
-                    line.forEachIndexed { c, ch ->
-                        withStyle(SpanStyle(Color.White.copy(.28f + .72f * ((done - c) / 3f).coerceIn(0f, 1f) * fade))) { append(ch) }
-                    }
-                }, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold, maxLines = 2,
-                    modifier = Modifier.padding(vertical = 3.dp))
-            }
-        }
+        5 -> LyricsSample(modifier)
         6 -> Column(modifier, Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
             val covers = remember(tracks) { tracks.distinctBy { it.album }.take(6) }
             repeat(2) { r ->
@@ -346,9 +328,15 @@ private fun Content(i: Int, p: Player, tracks: List<Track>) {
         4 -> { Section("Эквалайзер"); Eq() }
         5 -> {
             Section("Поиск")
-            Group { Toggle(Icons.Rounded.FormatQuote, "Искать тексты в интернете", "Отправляются название и артист", Prefs.lyrics) { Prefs.lyrics = it } }
+            Group {
+                Toggle(Icons.Rounded.FormatQuote, "Искать тексты в интернете", "Отправляются название и артист", Prefs.lyrics) { Prefs.lyrics = it }
+                SettingRow(Icons.Rounded.Shuffle, "Другая песня для превью", Sample.track?.let { "${it.title} · .${it.ext}" } ?: "",
+                    { Sample.seed++ }) {}
+            }
         }
         6 -> {
+            Section("Показывать форматы")
+            FormatChips(tracks)
             Section("В телефоне")
             Group {
                 Info(Icons.Rounded.MusicNote, "Песни", "${tracks.size}")
