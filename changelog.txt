@@ -1,1 +1,2 @@
-Minor fixes
+New update screen
+Smoother animations

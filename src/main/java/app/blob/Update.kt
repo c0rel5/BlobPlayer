@@ -9,10 +9,10 @@ import android.os.SystemClock
 import android.provider.Settings as SystemSettings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -24,12 +24,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
@@ -38,6 +43,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 // сюда blob-push.sh выкладывает готовые APK
@@ -207,124 +213,150 @@ object Updater {
     }
 }
 
-private val Sheet = Color(0xFF111113)
-private val Row2 = Color(0xFF1C1C1E)
-private val Deep = Color(0xFF1B3357)
+private val Night = Color(0xFF0B0E16)
+private val Panel = Color(0xFF171B26)
 private val Ink = Color(0xFF12325C)
 private val Tile = Color(0xFF101828)
+private val Pink = Color(0xFFFF8FA8)
 
 @Composable
 fun UpdateSheet() {
     val c = LocalContext.current
-    AnimatedVisibility(Updater.visible, enter = appear(), exit = vanish(280)) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(.6f))
-            .pointerInput(Unit) { detectTapGestures { Updater.visible = false } })
-    }
-    AnimatedVisibility(Updater.visible, enter = slideInVertically(smooth(420)) { it }, exit = slideOutVertically(smooth(280)) { it }) {
+    AnimatedVisibility(Updater.visible, enter = slideInVertically(smooth(560)) { it } + appear(300),
+        exit = slideOutVertically(smooth(340)) { it } + vanish(340)) {
         BackHandler { Updater.visible = false }
         val r = Updater.release ?: return@AnimatedVisibility
-        Box(Modifier.fillMaxSize().statusBarsPadding().padding(top = 24.dp), Alignment.BottomCenter) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)).background(Sheet)
-                .pointerInput(Unit) { detectTapGestures { } }) {
-                Header(c, r)
-                AnimatedContent(Updater.step, label = "update",
-                    modifier = Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding(),
-                    transitionSpec = { appear(300) togetherWith vanish(150) using SizeTransform(clip = false) { _, _ -> smooth() } }) { step ->
-                    Column(Modifier.fillMaxWidth().padding(22.dp), Arrangement.spacedBy(4.dp)) { Body(c, r, step) }
+        Screen(c, r)
+    }
+}
+
+/** Весь экран обновления: значок в кольце, крупная версия, изменения и одна кнопка, которая меняется по ходу дела */
+@Composable
+private fun Screen(c: Context, r: Release) {
+    val step = Updater.step
+    val fill = if (Updater.total > 0) (Updater.done.toFloat() / Updater.total).coerceIn(0f, 1f) else 0f
+    var opened by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { opened = true }
+    // одно значение на всё: кольцо рисует себя при открытии, потом показывает загрузку
+    val level by animateFloatAsState(if (!opened) 0f else if (step == Step.Loading) fill else 1f,
+        smooth(if (step == Step.Loading) 500 else 1300), label = "level")
+
+    Box(Modifier.fillMaxSize().background(Night).pointerInput(Unit) { detectTapGestures { } }) {
+        Aurora()
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.fillMaxWidth().padding(12.dp, 6.dp), Alignment.CenterEnd) {
+                Btn(Icons.Rounded.Close, Modifier.size(44.dp), Color.White.copy(.08f)) { Updater.visible = false }
+            }
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Hero(step, level)
+                AnimatedContent(step, label = "word", contentAlignment = Alignment.Center,
+                    transitionSpec = { slideInVertically(smooth(380)) { it } + appear() togetherWith slideOutVertically(smooth(240)) { -it } + vanish() }) {
+                    Text(when (it) { Step.Offer -> "Новая версия"; Step.Loading -> "Загружается"; Step.Ready -> "Готово к установке" },
+                        color = Accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+                Rolling(if (step == Step.Loading) "${(fill * 100).toInt()}%" else r.version)
+                AnimatedContent(step, label = "details",
+                    transitionSpec = { appear(350) togetherWith vanish(160) using SizeTransform(clip = false) { _, _ -> smooth() } }) {
+                    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Details(c, r, it)
+                    }
+                }
+            }
+            if (Updater.error.isNotEmpty()) Text(Updater.error, Modifier.padding(22.dp, 4.dp), Color(0xFFFF8A80), 14.sp)
+            Action(c, step, level, opened)
+            AnimatedContent(step, label = "links", contentAlignment = Alignment.Center,
+                transitionSpec = { appear(300) togetherWith vanish(160) using SizeTransform(clip = false) { _, _ -> smooth() } }) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.Center) {
+                    when (it) {
+                        Step.Offer -> { Link("Позже") { Updater.visible = false }; Link("Пропустить версию") { Updater.skip(c) } }
+                        Step.Loading -> Link("Отмена") { Updater.cancel(c) }
+                        Step.Ready -> Link("Позже") { Updater.visible = false }
+                    }
                 }
             }
         }
     }
 }
 
-/** Синяя шапка: старая и новая версия, значок, который раскрашивается по мере загрузки, и салют в конце */
+/** Мягкие цветные пятна, которые медленно плавают по фону */
 @Composable
-private fun Header(c: Context, r: Release) {
-    val loop = rememberInfiniteTransition(label = "loop")
-    val turn by loop.animateFloat(0f, 360f, infiniteRepeatable(tween(30000, easing = LinearEasing)), label = "a")
-    val beat by loop.animateFloat(0f, 2 * PI.toFloat(), infiniteRepeatable(tween(3600, easing = LinearEasing)), label = "b")
-    var pulled by remember { mutableFloatStateOf(0f) }
-    Box(Modifier.fillMaxWidth().height(230.dp).background(Deep).clipToBounds().pointerInput(Unit) {
-        detectVerticalDragGestures(onDragStart = { pulled = 0f }, onDragEnd = { if (pulled > 80) Updater.visible = false }) { _, d -> pulled += d }
-    }, Alignment.Center) {
-        // две «шестерёнки» крутятся навстречу и слегка дышат
-        Box(Modifier.requiredSize(300.dp).graphicsLayer {
-            rotationZ = turn; val k = 1f + .04f * sin(beat); scaleX = k; scaleY = k
-        }.clip(Blob()).background(Color.White.copy(.05f)))
-        Box(Modifier.requiredSize(220.dp).graphicsLayer {
-            rotationZ = -turn * 2; val k = 1f - .05f * sin(beat); scaleX = k; scaleY = k
-        }.clip(Blob(8, .1f)).background(Color.White.copy(.06f)))
-        Box(Modifier.align(Alignment.TopCenter).padding(top = 12.dp).size(44.dp, 4.dp).clip(RoundedCornerShape(2.dp))
-            .background(Color.White.copy(.35f)))
-        AnimatedContent(Updater.step, label = "art", contentAlignment = Alignment.Center,
-            transitionSpec = { appear(350) + scaleIn(smooth(500), .7f) togetherWith vanish(200) + scaleOut(smooth(250), 1.15f) using SizeTransform(clip = false) { _, _ -> smooth() } }) { step ->
-            // 0 → 1 при появлении: значки разъезжаются и доворачиваются
-            val enter = remember { Animatable(0f) }
-            LaunchedEffect(Unit) { enter.animateTo(1f, smooth(900, 150)) }
-            when (step) {
-                Step.Offer -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AppTile(96, Modifier.graphicsLayer {
-                        val e = enter.value
-                        translationX = (1f - e) * 70.dp.toPx(); translationY = sin(beat + 2f) * 4.dp.toPx()
-                        rotationZ = -8f * e; alpha = 1f - .5f * e
-                    }, Updater.current(c), 1f)
-                    AppTile(132, Modifier.graphicsLayer {
-                        val e = enter.value
-                        translationX = (1f - e) * 90.dp.toPx(); translationY = sin(beat) * 6.dp.toPx()
-                        rotationZ = 4f + 50f * (1f - e); alpha = e
-                        scaleX = .5f + .5f * e; scaleY = .5f + .5f * e
-                    }, r.version, 1f)
-                }
-                Step.Loading -> {
-                    val fill = if (Updater.total > 0) (Updater.done.toFloat() / Updater.total).coerceIn(0f, 1f) else 0f
-                    val level by animateFloatAsState(fill, smooth(450), label = "fill")
-                    AppTile(140, Modifier.graphicsLayer { translationY = sin(beat) * 4.dp.toPx() }, "${(level * 100).toInt()}%", level)
-                }
-                Step.Ready -> Box(contentAlignment = Alignment.Center) {
-                    Burst(enter)
-                    AppTile(140, Modifier.graphicsLayer { rotationZ = 360f * enter.value }, "✓", 1f)
-                }
+private fun Aurora() {
+    val t by rememberInfiniteTransition(label = "sky").animateFloat(0f, 2 * PI.toFloat(),
+        infiniteRepeatable(tween(14000, easing = LinearEasing)), label = "t")
+    Canvas(Modifier.fillMaxSize()) {
+        fun spot(color: Color, x: Float, y: Float, radius: Float) {
+            val at = Offset(size.width * x, size.height * y)
+            drawCircle(Brush.radialGradient(listOf(color, Color.Transparent), at, size.width * radius), size.width * radius, at)
+        }
+        spot(Accent.copy(.30f), .25f + .18f * cos(t), .16f + .05f * sin(t), .85f)
+        spot(Plum.copy(.75f), .85f + .12f * sin(t), .34f + .08f * cos(t), .75f)
+        spot(Pink.copy(.14f), .45f + .30f * sin(t + 2f), .82f + .06f * cos(t + 1f), .8f)
+    }
+}
+
+/** Значок приложения внутри волнистого кольца */
+@Composable
+private fun Hero(step: Step, level: Float) {
+    val loop = rememberInfiniteTransition(label = "hero")
+    val turn by loop.animateFloat(0f, 360f, infiniteRepeatable(tween(24000, easing = LinearEasing)), label = "a")
+    val beat by loop.animateFloat(0f, 2 * PI.toFloat(), infiniteRepeatable(tween(3200, easing = LinearEasing)), label = "b")
+    val enter = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { enter.animateTo(1f, smooth(1000, 180)) }
+    val done = remember { Animatable(0f) }
+    LaunchedEffect(step) { if (step == Step.Ready) done.animateTo(1f, smooth(900)) else done.snapTo(0f) }
+
+    Box(Modifier.size(250.dp), Alignment.Center) {
+        Box(Modifier.size(210.dp).graphicsLayer {
+            rotationZ = -turn; val k = (.6f + .4f * enter.value) * (1f + .03f * sin(beat)); scaleX = k; scaleY = k; alpha = enter.value
+        }.clip(Blob()).background(Color.White.copy(.06f)))
+        Canvas(Modifier.size(236.dp).graphicsLayer { rotationZ = turn }) {
+            val full = blobPath(size.width / 2, size.height / 2, size.minDimension / 2 - 6.dp.toPx(), 9, .07f, -PI.toFloat() / 2)
+            val line = Stroke(8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            drawPath(full, Color.White.copy(.09f), style = line)
+            val measure = PathMeasure().apply { setPath(full, false) }
+            val part = Path()
+            measure.getSegment(0f, measure.length * level.coerceIn(0f, 1f), part, true)
+            drawPath(part, Brush.sweepGradient(listOf(Accent, Pink, Accent)), style = line)
+        }
+        Canvas(Modifier.size(1.dp)) {
+            val e = done.value
+            if (e > 0f) for (i in 0 until 18) {
+                val a = i / 18f * 2 * PI.toFloat()
+                val far = (100 + (if (i % 2 == 0) 75 else 45) * e).dp.toPx()
+                drawCircle(if (i % 2 == 0) Accent else Pink, 6.dp.toPx() * (1f - e), Offset(center.x + cos(a) * far, center.y + sin(a) * far))
             }
         }
+        AppTile(Modifier.graphicsLayer {
+            val e = enter.value
+            val k = (.4f + .6f * e) * (1f + .08f * sin(done.value * PI.toFloat()))
+            scaleX = k; scaleY = k; alpha = e
+            rotationZ = -90f * (1f - e) + 360f * done.value
+            translationY = sin(beat) * 4.dp.toPx()
+        }, if (step == Step.Loading) level else 1f)
+        Box(Modifier.align(Alignment.BottomEnd).padding(22.dp).size(48.dp).graphicsLayer {
+            scaleX = done.value; scaleY = done.value; alpha = done.value
+        }.clip(RoundedCornerShape(50)).background(Accent), Alignment.Center) { Icon(Icons.Rounded.Check, null, tint = Ink) }
     }
 }
 
-/** Точки разлетаются кольцом, когда загрузка закончилась */
+/** Значок; fill — какая часть снизу уже цветная */
 @Composable
-private fun Burst(progress: Animatable<Float, AnimationVector1D>) {
-    Canvas(Modifier.size(1.dp)) {
-        val e = progress.value
-        for (i in 0 until 14) {
-            val a = i / 14f * 2 * PI.toFloat()
-            val far = (60 + (if (i % 2 == 0) 80 else 55) * e).dp.toPx()
-            drawCircle(if (i % 2 == 0) Accent else Color(0xFFFF6B81), 5.dp.toPx() * (1f - e),
-                Offset(center.x + cos(a) * far, center.y + sin(a) * far))
-        }
-    }
-}
-
-/** Значок приложения; fill — какая часть снизу уже цветная */
-@Composable
-private fun AppTile(size: Int, modifier: Modifier, badge: String, fill: Float) {
+private fun AppTile(modifier: Modifier, fill: Float) {
     val wave by rememberInfiniteTransition(label = "wave").animateFloat(0f, 2 * PI.toFloat(),
         infiniteRepeatable(tween(1800, easing = LinearEasing)), label = "w")
-    Box(modifier.size(size.dp, (size + 14).dp)) {
-        Box(Modifier.size(size.dp).clip(RoundedCornerShape((size * .28f).dp))) {
-            if (fill < 1f) Face(Color(0xFF242426), ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }), Modifier.alpha(.75f))
-            Face(Tile, null, if (fill >= 1f) Modifier else Modifier.drawWithContent {
-                val top = this.size.height * (1f - fill)
-                val high = 6.dp.toPx() * minOf(1f, 6f * fill * (1f - fill))
-                val path = Path()
-                path.moveTo(0f, this.size.height)
-                for (i in 0..40) path.lineTo(this.size.width * i / 40f, top + high * sin(wave + i / 40f * 2 * PI.toFloat()))
-                path.lineTo(this.size.width, this.size.height)
-                path.close()
-                clipPath(path) { this@drawWithContent.drawContent() }
-            })
-        }
-        Box(Modifier.align(Alignment.BottomCenter).clip(RoundedCornerShape(50)).background(Color(0xFFD6E3FF)).padding(16.dp, 5.dp)) {
-            Label(badge, 15, Ink, true)
-        }
+    Box(modifier.size(124.dp).clip(RoundedCornerShape(36.dp))) {
+        if (fill < 1f) Face(Color(0xFF242426), ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }), Modifier.alpha(.75f))
+        Face(Tile, null, if (fill >= 1f) Modifier else Modifier.drawWithContent {
+            val top = size.height * (1f - fill)
+            val high = 6.dp.toPx() * minOf(1f, 6f * fill * (1f - fill))
+            val path = Path()
+            path.moveTo(0f, size.height)
+            for (i in 0..40) path.lineTo(size.width * i / 40f, top + high * sin(wave + i / 40f * 2 * PI.toFloat()))
+            path.lineTo(size.width, size.height)
+            path.close()
+            clipPath(path) { this@drawWithContent.drawContent() }
+        })
     }
 }
 
@@ -334,84 +366,120 @@ private fun Face(bg: Color, filter: ColorFilter?, modifier: Modifier) =
         androidx.compose.foundation.Image(painterResource(R.drawable.ic_fg), null, Modifier.fillMaxSize().scale(1.3f), colorFilter = filter)
     }
 
-/** Строка выезжает снизу чуть позже предыдущей */
+/** Крупные знаки: выезжают по одному и перелистываются при смене */
 @Composable
-private fun Rise(index: Int, content: @Composable () -> Unit) {
-    val a = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { a.animateTo(1f, smooth(500, 200 + index.coerceAtMost(6) * 90)) }
-    Box(Modifier.graphicsLayer { alpha = a.value; translationY = (1f - a.value) * 28.dp.toPx() }) { content() }
+private fun Rolling(text: String) = Row(Modifier.padding(top = 2.dp, bottom = 8.dp)) {
+    text.forEachIndexed { i, ch ->
+        key(text.length - i) {
+            Rise(i, 0) {
+                AnimatedContent(ch, label = "char",
+                    transitionSpec = { slideInVertically(smooth(260)) { it } + appear(260) togetherWith slideOutVertically(smooth(260)) { -it } + vanish(160) }) {
+                    Text(it.toString(), color = Color.White, fontSize = 68.sp, lineHeight = 76.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
 }
 
 @Composable
-private fun ColumnScope.Body(c: Context, r: Release, step: Step) {
+private fun ColumnScope.Details(c: Context, r: Release, step: Step) {
     when (step) {
         Step.Offer -> {
-            Heading("Вышла Blob Player ${r.version}")
-            Note("У вас ${Updater.current(c)}. Размер загрузки: ${mb(r.size)} МБ.")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Pill(Updater.current(c), Color.White.copy(.08f), Color.LightGray)
+                Icon(Icons.Rounded.ArrowForward, null, Modifier.padding(horizontal = 8.dp).size(18.dp), Color.Gray)
+                Pill(r.version, Accent, Ink)
+                Pill("${mb(r.size)} МБ", Color.White.copy(.08f), Color.LightGray, Modifier.padding(start = 10.dp))
+            }
             var all by remember { mutableStateOf(false) }
-            Column(Modifier.clip(RoundedCornerShape(24.dp)).animateContentSize(smooth()), Arrangement.spacedBy(3.dp)) {
-                (if (all) r.notes else r.notes.take(3)).forEachIndexed { i, note -> Rise(i) { Change(note) } }
-                if (r.notes.size > 3) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Row2)
-                    .clickable { all = !all }.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (all) "Свернуть" else "Все изменения: ${r.notes.size}", Modifier.weight(1f), Accent, 16.sp, fontWeight = FontWeight.Bold)
-                    Icon(if (all) Icons.Rounded.ExpandLess else Icons.Rounded.ArrowForward, null, tint = Accent)
+            Column(Modifier.padding(top = 20.dp).fillMaxWidth().animateContentSize(smooth()), Arrangement.spacedBy(8.dp)) {
+                (if (all) r.notes else r.notes.take(3)).forEachIndexed { i, note -> Rise(i, 450) { Change(i, note) } }
+                if (r.notes.size > 3) Box(Modifier.align(Alignment.CenterHorizontally)) {
+                    Link(if (all) "Свернуть" else "Все изменения: ${r.notes.size}") { all = !all }
                 }
             }
-            Failure()
-            Big("Скачать", Accent, Ink) { Updater.download(c) }
-            Link("Позже") { Updater.visible = false }
-            Link("Пропустить эту версию") { Updater.skip(c) }
         }
         Step.Loading -> {
-            Heading("Загружается ${r.version}")
             val left = Updater.left
-            Note("${mb(Updater.done)} из ${mb(Updater.total)} МБ" + if (left >= 0) ", осталось около " + if (left < 60) "$left с" else "${left / 60} мин" else "")
-            Big("Продолжить в фоне", Color(0xFF3A4256), Color.White) { Updater.visible = false }
-            Link("Отмена") { Updater.cancel(c) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill("${mb(Updater.done)} из ${mb(Updater.total)} МБ", Color.White.copy(.08f), Color.LightGray)
+                if (left >= 0) Pill(if (left < 60) "ещё $left с" else "ещё ${left / 60} мин", Color.White.copy(.08f), Color.LightGray)
+            }
         }
-        Step.Ready -> {
-            Heading("Готово к установке")
-            Note("Дальше Android попросит подтвердить установку. Музыка и настройки сохранятся.")
-            Failure()
-            Big("Установить", Accent, Ink) { Updater.install(c) }
-            Link("Позже") { Updater.visible = false }
+        Step.Ready -> Text("Дальше Android попросит подтвердить установку. Музыка и настройки сохранятся.",
+            Modifier.padding(horizontal = 12.dp), Color.LightGray, 16.sp, lineHeight = 22.sp, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun Pill(text: String, bg: Color, fg: Color, modifier: Modifier = Modifier) =
+    Box(modifier.clip(RoundedCornerShape(50)).background(bg).padding(14.dp, 7.dp)) { Label(text, 14, fg, true) }
+
+/** Главная кнопка: разворачивается из кружка, при загрузке заливается, в конце переливается */
+@Composable
+private fun Action(c: Context, step: Step, level: Float, opened: Boolean) {
+    val wide by animateFloatAsState(if (opened) 1f else 0f, smooth(700, 350), label = "wide")
+    val bg by animateColorAsState(if (step == Step.Loading) Panel else Accent, smooth(450), label = "bg")
+    val shine by rememberInfiniteTransition(label = "shine").animateFloat(-.4f, 1.8f,
+        infiniteRepeatable(tween(2200, easing = LinearEasing)), label = "s")
+    Box(Modifier.fillMaxWidth().padding(horizontal = 22.dp).height(64.dp), Alignment.Center) {
+        Box(Modifier.layout { measurable, limits ->
+            val small = 64.dp.roundToPx()
+            val width = (small + (limits.maxWidth - small) * wide).roundToInt()
+            val placed = measurable.measure(Constraints.fixed(width, small))
+            layout(width, small) { placed.place(0, 0) }
+        }.pressable {
+            when (step) {
+                Step.Offer -> Updater.download(c)
+                Step.Loading -> Updater.visible = false
+                Step.Ready -> Updater.install(c)
+            }
+        }.clip(RoundedCornerShape(50)).background(bg).drawBehind {
+            if (step == Step.Loading) drawRect(Color(0xFF3F5F9A), size = Size(size.width * level, size.height))
+            if (step == Step.Ready) {
+                val x = size.width * shine
+                drawRect(Brush.linearGradient(listOf(Color.Transparent, Color.White.copy(.55f), Color.Transparent),
+                    Offset(x - 120f, 0f), Offset(x + 120f, size.height)))
+            }
+        }, Alignment.Center) {
+            AnimatedContent(step, label = "button", contentAlignment = Alignment.Center,
+                transitionSpec = { slideInVertically(smooth(320)) { it } + appear() togetherWith slideOutVertically(smooth(220)) { -it } + vanish() }) {
+                Label(when (it) { Step.Offer -> "Скачать"; Step.Loading -> "Продолжить в фоне"; Step.Ready -> "Установить" },
+                    18, if (it == Step.Loading) Color.White else Ink, true, Modifier.graphicsLayer { alpha = wide })
+            }
         }
     }
 }
 
 private fun mb(bytes: Long) = "%.1f".format(bytes / 1048576f)
 
+/** Строка выезжает сбоку чуть позже предыдущей */
 @Composable
-private fun Heading(text: String) = Text(text, color = Color.White, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
-
-@Composable
-private fun Note(text: String) = Text(text, Modifier.padding(top = 4.dp, bottom = 14.dp), Color.LightGray, 16.sp, lineHeight = 22.sp)
-
-@Composable
-private fun Failure() { if (Updater.error.isNotEmpty()) Text(Updater.error, Modifier.padding(top = 8.dp), Color(0xFFFF8A80), 14.sp) }
+private fun Rise(index: Int, after: Int, content: @Composable () -> Unit) {
+    val a = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { a.animateTo(1f, smooth(520, after + index.coerceAtMost(6) * 90)) }
+    Box(Modifier.graphicsLayer { alpha = a.value; translationY = (1f - a.value) * 26.dp.toPx(); rotationZ = (1f - a.value) * 4f }) { content() }
+}
 
 /** Строка «Заголовок — подробности»; подробности раскрываются по нажатию */
 @Composable
-private fun Change(line: String) {
+private fun Change(index: Int, line: String) {
     val name = line.substringBefore(" — ")
     val more = line.substringAfter(" — ", "")
     var open by remember(line) { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Row2)
-        .clickable(enabled = more.isNotEmpty()) { open = !open }.animateContentSize(smooth()).padding(18.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color.White.copy(.07f))
+        .clickable(enabled = more.isNotEmpty()) { open = !open }.animateContentSize(smooth()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(20.dp).clip(Blob(8, .1f)).background(Color(0xFF6A7D9B)))
+            Box(Modifier.size(34.dp).clip(Blob(8, .1f)).background(if (index % 2 == 0) Accent else Pink), Alignment.Center) {
+                Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp), Ink)
+            }
             Text(name, Modifier.weight(1f).padding(horizontal = 14.dp), Color.White, 16.sp, fontWeight = FontWeight.Bold)
             if (more.isNotEmpty()) Icon(Icons.Rounded.ExpandMore, null, Modifier.rotate(if (open) 180f else 0f), Color.LightGray)
         }
-        if (open) Text(more, Modifier.padding(start = 34.dp, top = 8.dp), Color.LightGray, 14.sp, lineHeight = 20.sp)
+        if (open) Text(more, Modifier.padding(start = 48.dp, top = 8.dp), Color.LightGray, 14.sp, lineHeight = 20.sp)
     }
 }
 
 @Composable
-private fun Big(text: String, bg: Color, fg: Color, click: () -> Unit) =
-    Box(Modifier.padding(top = 18.dp).fillMaxWidth().height(60.dp).pressable(click).clip(RoundedCornerShape(50)).background(bg),
-        Alignment.Center) { Label(text, 17, fg, true) }
-
-@Composable
-private fun ColumnScope.Link(text: String, click: () -> Unit) =
-    Box(Modifier.align(Alignment.CenterHorizontally).pressable(click).padding(20.dp, 14.dp)) { Label(text, 16, Accent, true) }
+private fun Link(text: String, click: () -> Unit) =
+    Box(Modifier.pressable(click).padding(18.dp, 14.dp)) { Label(text, 16, Accent, true) }
