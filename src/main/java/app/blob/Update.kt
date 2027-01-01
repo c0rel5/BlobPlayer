@@ -11,6 +11,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -20,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -39,7 +41,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlin.math.PI
+import kotlin.math.*
 
 // сюда blob-push.sh выкладывает готовые APK
 private const val LATEST = "https://api.github.com/repos/c0rel5/BlobPlayer/releases/latest"
@@ -302,7 +304,7 @@ private fun Hero(c: Context, r: Release, step: Step, level: Float) {
     }
 }
 
-/** Что нового: строки как в настройках, номер — в маленькой «шестерёнке» */
+/** Что нового: строки как в настройках, слева фигура в духе Material 3 */
 @Composable
 private fun Changes(notes: List<String>) {
     if (notes.isEmpty()) return
@@ -323,16 +325,39 @@ private fun Changes(notes: List<String>) {
     }
 }
 
+/** Печенье, клевер, солнце, пятиугольник, квадрат и цветок: радиус задан по углу */
+private val Shapes = listOf<(Float) -> Float>(
+    { 1f + .07f * cos(9 * it) },
+    { 1f + .2f * cos(4 * it) },
+    { 1f + .12f * cos(8 * it) },
+    { 1f + .06f * cos(5 * it + PI.toFloat() / 2) },
+    { (abs(cos(it)).pow(4) + abs(sin(it)).pow(4)).pow(-.25f) },
+    { .8f + .2f * sqrt(abs(cos(3 * it))) },
+).map { radius ->
+    GenericShape { size, _ ->
+        val points = (0 until 360).map { i ->
+            val a = i * PI.toFloat() / 180f
+            val r = radius(a)
+            Offset(r * cos(a), r * sin(a))
+        }
+        // вписываем ровно в квадрат значка
+        val k = size.minDimension / 2 / points.maxOf { maxOf(abs(it.x), abs(it.y)) }
+        points.forEachIndexed { i, o ->
+            val x = size.width / 2 + o.x * k
+            val y = size.height / 2 + o.y * k
+            if (i == 0) moveTo(x, y) else lineTo(x, y)
+        }
+        close()
+    }
+}
+
 @Composable
 private fun Change(i: Int, line: String) {
     val name = line.substringBefore(" — ")
     val more = line.substringAfter(" — ", "")
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Card).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        // у соседних строк разное число волн, как у обложек в медиатеке
-        Box(Modifier.size(44.dp).clip(Blob(6 + i % 4, .09f)).background(Blue), Alignment.Center) {
-            Label("${i + 1}", 16, Accent, true)
-        }
+        Box(Modifier.size(40.dp).clip(Shapes[i % Shapes.size]).background(Accent))
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(name, color = Color.White, fontSize = 16.sp, lineHeight = 21.sp)
             if (more.isNotEmpty()) Text(more, Modifier.padding(top = 2.dp), Color.Gray, 13.sp, lineHeight = 17.sp)

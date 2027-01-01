@@ -412,6 +412,8 @@ private fun Content(i: Int, p: Player, tracks: List<Track>) {
             }
             Section("Автор")
             Author()
+            Section("Соцсети")
+            Socials()
             Section("Благодарность")
             Thanks()
         }
@@ -431,6 +433,17 @@ private fun Author() {
             Label("github.com/c0rel5", 14, Accent)
         }
         Icon(Icons.Rounded.ChevronRight, "Открыть GitHub", Modifier.padding(end = 8.dp), Color.Gray)
+    }
+}
+
+/** Соцсети автора */
+@Composable
+private fun Socials() {
+    val links = LocalUriHandler.current
+    Group {
+        SettingRow(Icons.Rounded.Send, "Telegram", "@c0rei5", { runCatching { links.openUri("https://t.me/c0rei5") } }) {
+            Icon(Icons.Rounded.ChevronRight, "Открыть Telegram", tint = Color.Gray)
+        }
     }
 }
 
