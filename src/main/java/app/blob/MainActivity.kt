@@ -187,7 +187,7 @@ class MainActivity : ComponentActivity() {
                         }) else FontFamily.Default
                     }
                     CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides Density(d.density * Prefs.ui, d.fontScale)) {
-                        CompositionLocalProvider(LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = font)) { player?.let { App(it, tracks.orEmpty()) } }
+                        CompositionLocalProvider(LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = font)) { player?.let { App(it, tracks.orEmpty()) }; UpdateSheet() }
                     }
                     if (Prefs.snow) Snow()
                     var splash by remember { mutableStateOf(savedInstanceState == null) }

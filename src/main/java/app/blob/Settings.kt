@@ -406,7 +406,10 @@ private fun Content(i: Int, p: Player, tracks: List<Track>) {
         else -> {
             val c = LocalContext.current
             val version = remember { c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: "" }
-            Group { Info(Icons.Rounded.Info, "Версия", version) }
+            Group {
+                Info(Icons.Rounded.Info, "Версия", version)
+                SettingRow(Icons.Rounded.SystemUpdate, "Проверить обновления", Updater.status, { Updater.check(c, true) }) {}
+            }
             Section("Автор")
             Author()
         }
