@@ -40,7 +40,7 @@ private fun Title(t: String) = androidx.compose.material3.Text(t, Modifier.paddi
     Color.White, 22.sp, fontWeight = FontWeight.Bold, lineHeight = 28.sp)
 
 /** Блоки профиля выезжают по очереди */
-private fun Modifier.enter(order: Int) = composed {
+fun Modifier.enter(order: Int) = composed {
     val k = remember { Animatable(0f) }
     LaunchedEffect(Unit) { k.animateTo(1f, smooth(500, order * 70)) }
     graphicsLayer { alpha = k.value; translationY = (1 - k.value) * 40.dp.toPx() }

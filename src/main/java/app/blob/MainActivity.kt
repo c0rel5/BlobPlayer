@@ -368,19 +368,21 @@ fun TrackRow(t: Track, active: Boolean, modifier: Modifier, onArt: (() -> Unit)?
 }
 
 @Composable
-fun Seek(value: Float, wavy: Boolean, color: Color = Accent, onSeek: (Float) -> Unit) {
+fun Seek(value: Float, wavy: Boolean, color: Color = Accent, onSeek: ((Float) -> Unit)?) {
     var drag by remember { mutableStateOf<Float?>(null) }
     val seek by rememberUpdatedState(onSeek)
     val phase by rememberInfiniteTransition(label = "wv").animateFloat(0f, 2 * PI.toFloat(),
         infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "p")
     val amp by animateFloatAsState(if (wavy) 1f else 0f, smooth(), label = "amp")
-    Canvas(Modifier.fillMaxWidth().height(36.dp)
-        .pointerInput(Unit) { detectTapGestures { seek(it.x / size.width) } }
+    // без onSeek это просто индикатор: на касания не отвечает (так показана загрузка обновления)
+    val touch = if (onSeek == null) Modifier else Modifier
+        .pointerInput(Unit) { detectTapGestures { seek?.invoke(it.x / size.width) } }
         .pointerInput(Unit) {
             detectHorizontalDragGestures(
-                onDragEnd = { drag?.let { seek(it) }; drag = null }, onDragCancel = { drag = null }
+                onDragEnd = { drag?.let { seek?.invoke(it) }; drag = null }, onDragCancel = { drag = null }
             ) { change, _ -> drag = (change.position.x / size.width).coerceIn(0f, 1f) }
-        }) {
+        }
+    Canvas(Modifier.fillMaxWidth().height(36.dp).then(touch)) {
         val x = size.width * (drag ?: value).coerceIn(0f, 1f)
         val y = size.height / 2
         val gap = 10.dp.toPx()
