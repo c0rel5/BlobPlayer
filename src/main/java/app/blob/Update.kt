@@ -299,8 +299,8 @@ private fun Hero(c: Context, r: Release, step: Step, level: Float) {
             Step.Offer -> "Сейчас у вас $current" + if (r.date.isEmpty()) "" else "\u00A0· вышла\u00A0${r.date}"
             Step.Loading -> "Можно вернуться к музыке: когда всё скачается, экран откроется сам"
             Step.Ready -> "Android попросит подтвердить установку. Музыка и настройки сохранятся"
-        }, Modifier.padding(top = 10.dp).animateContentSize(smooth()), Color.White.copy(.75f), 13.sp,
-            textAlign = TextAlign.Center, lineHeight = 18.sp)
+        }, Modifier.padding(top = 10.dp).animateContentSize(smooth()), Color.White.copy(.85f), 14.sp,
+            fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, lineHeight = 19.sp)
     }
 }
 
@@ -359,8 +359,8 @@ private fun Change(i: Int, line: String) {
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(40.dp).clip(Shapes[i % Shapes.size]).background(Accent))
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
-            Text(name, color = Color.White, fontSize = 16.sp, lineHeight = 21.sp)
-            if (more.isNotEmpty()) Text(more, Modifier.padding(top = 2.dp), Color.Gray, 13.sp, lineHeight = 17.sp)
+            Text(name, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, lineHeight = 21.sp)
+            if (more.isNotEmpty()) Text(more, Modifier.padding(top = 2.dp), Color.LightGray, 14.sp, fontWeight = FontWeight.Medium, lineHeight = 18.sp)
         }
     }
 }
@@ -377,7 +377,7 @@ private fun Controls(c: Context, r: Release, step: Step, level: Float) {
             Row(Modifier.padding(bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0xFF3A1E24))
                 .padding(18.dp, 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.ErrorOutline, null, tint = Color(0xFFFF8A80))
-                Text(error, Modifier.weight(1f).padding(start = 14.dp), Color.White, 14.sp, lineHeight = 19.sp)
+                Text(error, Modifier.weight(1f).padding(start = 14.dp), Color.White, 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 19.sp)
             }
         }
         AnimatedVisibility(step == Step.Loading, enter = expandVertically(smooth()) + appear(),
@@ -385,11 +385,11 @@ private fun Controls(c: Context, r: Release, step: Step, level: Float) {
             Column(Modifier.padding(bottom = 12.dp)) {
                 Seek(level, true, Accent, null)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Label(mb(Updater.done), 13, Color.Gray, modifier = Modifier.weight(1f))
+                    Label(mb(Updater.done), 13, Color.Gray, true, modifier = Modifier.weight(1f))
                     Box(Modifier.clip(RoundedCornerShape(50)).background(Card).padding(14.dp, 8.dp)) {
-                        Label(eta(Updater.left), 13, Color.LightGray)
+                        Label(eta(Updater.left), 13, Color.LightGray, true)
                     }
-                    Box(Modifier.weight(1f), Alignment.CenterEnd) { Label(mb(Updater.total), 13, Color.Gray) }
+                    Box(Modifier.weight(1f), Alignment.CenterEnd) { Label(mb(Updater.total), 13, Color.Gray, true) }
                 }
             }
         }
@@ -412,7 +412,7 @@ private fun SideButton(icon: ImageVector, name: String, modifier: Modifier, clic
     Column(modifier.height(72.dp).pressable(click).clip(RoundedCornerShape(50)).background(Card),
         Arrangement.Center, Alignment.CenterHorizontally) {
         Icon(icon, null, tint = Color.White)
-        Label(name, 11, Color.LightGray)
+        Label(name, 12, Color.LightGray, true)
     }
 
 /** Главная кнопка ведёт себя как «пауза» в плеере: меняет форму и значок */
@@ -438,7 +438,7 @@ private fun MainButton(c: Context, r: Release, step: Step, modifier: Modifier) {
                 }, null, tint = Ink)
                 Column(Modifier.padding(start = 8.dp)) {
                     Label(when (it) { Step.Offer -> "Скачать"; Step.Loading -> "Свернуть"; Step.Ready -> "Установить" }, 17, Ink, true)
-                    if (it == Step.Offer) Label(mb(r.size), 12, Ink.copy(.7f))
+                    if (it == Step.Offer) Label(mb(r.size), 12, Ink.copy(.8f), true)
                 }
             }
         }
