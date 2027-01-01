@@ -61,6 +61,10 @@ object Updater {
     private val scope = MainScope()
     private var job: Job? = null
     private var checking = false
+    private var shown = "" // версия, окно которой уже показывали с этого запуска
+
+    /** приложение открыли заново: о новой версии можно напомнить ещё раз */
+    fun launched() { shown = "" }
 
     private fun prefs(c: Context) = c.getSharedPreferences("update", Context.MODE_PRIVATE)
     private fun manager(c: Context) = c.getSystemService(DownloadManager::class.java)
@@ -83,7 +87,7 @@ object Updater {
             }
             if (!newer(found.version, current(c))) { status = "У вас последняя версия"; forget(c); return@launch }
             status = "Есть версия ${found.version}"
-            if (!manual && prefs(c).getString("skip", "") == found.version) return@launch
+            if (!manual && (prefs(c).getString("skip", "") == found.version || shown == found.version)) return@launch
             release = found
             error = ""
             // загрузка могла начаться ещё до перезапуска приложения
@@ -94,6 +98,7 @@ object Updater {
                 null, DownloadManager.STATUS_FAILED -> step = Step.Offer
                 else -> { step = Step.Loading; watch(c, id) }
             }
+            shown = found.version
             visible = true
         }
     }
@@ -211,7 +216,6 @@ private val Tile = Color(0xFF101828)
 @Composable
 fun UpdateSheet() {
     val c = LocalContext.current
-    LaunchedEffect(Unit) { Updater.check(c, false) }
     AnimatedVisibility(Updater.visible, enter = appear(), exit = vanish(280)) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(.6f))
             .pointerInput(Unit) { detectTapGestures { Updater.visible = false } })

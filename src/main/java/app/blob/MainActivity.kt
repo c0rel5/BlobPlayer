@@ -161,6 +161,7 @@ class MainActivity : ComponentActivity() {
         Me.load(this)
         Landing.spots.clear()
         Landing.active = savedInstanceState == null
+        if (savedInstanceState == null) Updater.launched()
         val future = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlayerService::class.java))).buildAsync()
         future.addListener({ player = future.get() }, ContextCompat.getMainExecutor(this))
         setContent {
@@ -195,6 +196,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Updater.check(this, false) // и при запуске, и когда возвращаются в приложение
     }
 
     override fun onStop() {

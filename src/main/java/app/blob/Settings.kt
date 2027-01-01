@@ -443,7 +443,7 @@ private fun Thanks() {
         Column(Modifier.padding(horizontal = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Label("Myavv", 20, bold = true)
-                Label("<3", 20, Color(0xFFFF6B81), true, Modifier.padding(start = 8.dp))
+                Label("<3", 20, Color.White, true, Modifier.padding(start = 8.dp))
             }
             Label("aka Simon", 14, Color.Gray)
         }
