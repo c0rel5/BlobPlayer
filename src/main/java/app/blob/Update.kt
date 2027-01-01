@@ -23,7 +23,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -35,6 +37,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 
 // сюда blob-push.sh выкладывает готовые APK
@@ -230,56 +233,109 @@ fun UpdateSheet() {
     }
 }
 
-/** Синяя шапка: старая и новая версия, заполняющаяся волной загрузка или галочка */
+/** Синяя шапка: старая и новая версия, значок, который раскрашивается по мере загрузки, и салют в конце */
 @Composable
 private fun Header(c: Context, r: Release) {
-    val turn by rememberInfiniteTransition(label = "turn").animateFloat(0f, 360f,
-        infiniteRepeatable(tween(30000, easing = LinearEasing)), label = "a")
+    val loop = rememberInfiniteTransition(label = "loop")
+    val turn by loop.animateFloat(0f, 360f, infiniteRepeatable(tween(30000, easing = LinearEasing)), label = "a")
+    val beat by loop.animateFloat(0f, 2 * PI.toFloat(), infiniteRepeatable(tween(3600, easing = LinearEasing)), label = "b")
     var pulled by remember { mutableFloatStateOf(0f) }
     Box(Modifier.fillMaxWidth().height(230.dp).background(Deep).clipToBounds().pointerInput(Unit) {
         detectVerticalDragGestures(onDragStart = { pulled = 0f }, onDragEnd = { if (pulled > 80) Updater.visible = false }) { _, d -> pulled += d }
     }, Alignment.Center) {
-        Box(Modifier.requiredSize(280.dp).graphicsLayer { rotationZ = turn }.clip(Blob()).background(Color.White.copy(.06f)))
+        // две «шестерёнки» крутятся навстречу и слегка дышат
+        Box(Modifier.requiredSize(300.dp).graphicsLayer {
+            rotationZ = turn; val k = 1f + .04f * sin(beat); scaleX = k; scaleY = k
+        }.clip(Blob()).background(Color.White.copy(.05f)))
+        Box(Modifier.requiredSize(220.dp).graphicsLayer {
+            rotationZ = -turn * 2; val k = 1f - .05f * sin(beat); scaleX = k; scaleY = k
+        }.clip(Blob(8, .1f)).background(Color.White.copy(.06f)))
         Box(Modifier.align(Alignment.TopCenter).padding(top = 12.dp).size(44.dp, 4.dp).clip(RoundedCornerShape(2.dp))
             .background(Color.White.copy(.35f)))
         AnimatedContent(Updater.step, label = "art", contentAlignment = Alignment.Center,
-            transitionSpec = { appear(300) + scaleIn(smooth(), .9f) togetherWith vanish(180) }) { step ->
-            if (step == Step.Offer) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AppTile(96, Modifier.graphicsLayer { rotationZ = -8f; alpha = .5f }, Updater.current(c), 0f)
-                AppTile(132, Modifier.graphicsLayer { rotationZ = 4f }, r.version, 0f)
-            } else {
-                val fill = if (Updater.total > 0) (Updater.done.toFloat() / Updater.total).coerceIn(0f, 1f) else 0f
-                if (step == Step.Loading) {
+            transitionSpec = { appear(350) + scaleIn(smooth(500), .7f) togetherWith vanish(200) + scaleOut(smooth(250), 1.15f) using SizeTransform(clip = false) { _, _ -> smooth() } }) { step ->
+            // 0 → 1 при появлении: значки разъезжаются и доворачиваются
+            val enter = remember { Animatable(0f) }
+            LaunchedEffect(Unit) { enter.animateTo(1f, smooth(900, 150)) }
+            when (step) {
+                Step.Offer -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AppTile(96, Modifier.graphicsLayer {
+                        val e = enter.value
+                        translationX = (1f - e) * 70.dp.toPx(); translationY = sin(beat + 2f) * 4.dp.toPx()
+                        rotationZ = -8f * e; alpha = 1f - .5f * e
+                    }, Updater.current(c), 1f)
+                    AppTile(132, Modifier.graphicsLayer {
+                        val e = enter.value
+                        translationX = (1f - e) * 90.dp.toPx(); translationY = sin(beat) * 6.dp.toPx()
+                        rotationZ = 4f + 50f * (1f - e); alpha = e
+                        scaleX = .5f + .5f * e; scaleY = .5f + .5f * e
+                    }, r.version, 1f)
+                }
+                Step.Loading -> {
+                    val fill = if (Updater.total > 0) (Updater.done.toFloat() / Updater.total).coerceIn(0f, 1f) else 0f
                     val level by animateFloatAsState(fill, smooth(450), label = "fill")
-                    AppTile(140, Modifier, "${(fill * 100).toInt()}%", level)
-                } else AppTile(140, Modifier, "✓", 0f)
+                    AppTile(140, Modifier.graphicsLayer { translationY = sin(beat) * 4.dp.toPx() }, "${(level * 100).toInt()}%", level)
+                }
+                Step.Ready -> Box(contentAlignment = Alignment.Center) {
+                    Burst(enter)
+                    AppTile(140, Modifier.graphicsLayer { rotationZ = 360f * enter.value }, "✓", 1f)
+                }
             }
         }
     }
 }
 
+/** Точки разлетаются кольцом, когда загрузка закончилась */
 @Composable
-private fun AppTile(size: Int, modifier: Modifier, badge: String, level: Float) {
+private fun Burst(progress: Animatable<Float, AnimationVector1D>) {
+    Canvas(Modifier.size(1.dp)) {
+        val e = progress.value
+        for (i in 0 until 14) {
+            val a = i / 14f * 2 * PI.toFloat()
+            val far = (60 + (if (i % 2 == 0) 80 else 55) * e).dp.toPx()
+            drawCircle(if (i % 2 == 0) Accent else Color(0xFFFF6B81), 5.dp.toPx() * (1f - e),
+                Offset(center.x + cos(a) * far, center.y + sin(a) * far))
+        }
+    }
+}
+
+/** Значок приложения; fill — какая часть снизу уже цветная */
+@Composable
+private fun AppTile(size: Int, modifier: Modifier, badge: String, fill: Float) {
     val wave by rememberInfiniteTransition(label = "wave").animateFloat(0f, 2 * PI.toFloat(),
         infiniteRepeatable(tween(1800, easing = LinearEasing)), label = "w")
     Box(modifier.size(size.dp, (size + 14).dp)) {
-        Box(Modifier.size(size.dp).clip(RoundedCornerShape((size * .28f).dp)).background(Tile), Alignment.Center) {
-            if (level > 0f) Canvas(Modifier.fillMaxSize()) {
-                val top = this.size.height * (1f - level)
-                val high = 5.dp.toPx() * (1f - level)
+        Box(Modifier.size(size.dp).clip(RoundedCornerShape((size * .28f).dp))) {
+            if (fill < 1f) Face(Color(0xFF242426), ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }), Modifier.alpha(.75f))
+            Face(Tile, null, if (fill >= 1f) Modifier else Modifier.drawWithContent {
+                val top = this.size.height * (1f - fill)
+                val high = 6.dp.toPx() * minOf(1f, 6f * fill * (1f - fill))
                 val path = Path()
                 path.moveTo(0f, this.size.height)
                 for (i in 0..40) path.lineTo(this.size.width * i / 40f, top + high * sin(wave + i / 40f * 2 * PI.toFloat()))
                 path.lineTo(this.size.width, this.size.height)
                 path.close()
-                drawPath(path, Plum)
-            }
-            androidx.compose.foundation.Image(painterResource(R.drawable.ic_fg), null, Modifier.fillMaxSize().scale(1.3f))
+                clipPath(path) { this@drawWithContent.drawContent() }
+            })
         }
         Box(Modifier.align(Alignment.BottomCenter).clip(RoundedCornerShape(50)).background(Color(0xFFD6E3FF)).padding(16.dp, 5.dp)) {
             Label(badge, 15, Ink, true)
         }
     }
+}
+
+@Composable
+private fun Face(bg: Color, filter: ColorFilter?, modifier: Modifier) =
+    Box(modifier.fillMaxSize().background(bg), Alignment.Center) {
+        androidx.compose.foundation.Image(painterResource(R.drawable.ic_fg), null, Modifier.fillMaxSize().scale(1.3f), colorFilter = filter)
+    }
+
+/** Строка выезжает снизу чуть позже предыдущей */
+@Composable
+private fun Rise(index: Int, content: @Composable () -> Unit) {
+    val a = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { a.animateTo(1f, smooth(500, 200 + index.coerceAtMost(6) * 90)) }
+    Box(Modifier.graphicsLayer { alpha = a.value; translationY = (1f - a.value) * 28.dp.toPx() }) { content() }
 }
 
 @Composable
@@ -290,7 +346,7 @@ private fun ColumnScope.Body(c: Context, r: Release, step: Step) {
             Note("У вас ${Updater.current(c)}. Размер загрузки: ${mb(r.size)} МБ.")
             var all by remember { mutableStateOf(false) }
             Column(Modifier.clip(RoundedCornerShape(24.dp)).animateContentSize(smooth()), Arrangement.spacedBy(3.dp)) {
-                (if (all) r.notes else r.notes.take(3)).forEach { Change(it) }
+                (if (all) r.notes else r.notes.take(3)).forEachIndexed { i, note -> Rise(i) { Change(note) } }
                 if (r.notes.size > 3) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Row2)
                     .clickable { all = !all }.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (all) "Свернуть" else "Все изменения: ${r.notes.size}", Modifier.weight(1f), Accent, 16.sp, fontWeight = FontWeight.Bold)

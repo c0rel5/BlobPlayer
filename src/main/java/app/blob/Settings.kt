@@ -434,7 +434,7 @@ private fun Author() {
     }
 }
 
-/** Благодарность другу, рядом с ником нарисованное сердечко */
+/** Благодарность другу, рядом с ником <3 */
 @Composable
 private fun Thanks() {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Card).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -443,7 +443,7 @@ private fun Thanks() {
         Column(Modifier.padding(horizontal = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Label("Myavv", 20, bold = true)
-                Image(painterResource(R.drawable.ic_heart), null, Modifier.padding(start = 8.dp).size(22.dp))
+                Label("<3", 20, Color(0xFFFF6B81), true, Modifier.padding(start = 8.dp))
             }
             Label("aka Simon", 14, Color.Gray)
         }
