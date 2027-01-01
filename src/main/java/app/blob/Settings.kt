@@ -412,6 +412,8 @@ private fun Content(i: Int, p: Player, tracks: List<Track>) {
             }
             Section("Автор")
             Author()
+            Section("Благодарность")
+            Thanks()
         }
     }
 }
@@ -429,6 +431,22 @@ private fun Author() {
             Label("github.com/c0rel5", 14, Accent)
         }
         Icon(Icons.Rounded.ChevronRight, "Открыть GitHub", Modifier.padding(end = 8.dp), Color.Gray)
+    }
+}
+
+/** Благодарность другу, рядом с ником нарисованное сердечко */
+@Composable
+private fun Thanks() {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Card).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Image(painterResource(R.drawable.myavv), null, Modifier.size(60.dp).clip(RoundedCornerShape(50)),
+            contentScale = ContentScale.Crop)
+        Column(Modifier.padding(horizontal = 14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Label("Myavv", 20, bold = true)
+                Image(painterResource(R.drawable.ic_heart), null, Modifier.padding(start = 8.dp).size(22.dp))
+            }
+            Label("aka Simon", 14, Color.Gray)
+        }
     }
 }
 
