@@ -13,6 +13,6 @@ jobs:
         with: { gradle-version: "8.9" }
       - run: mkdir -p src/main/assets && curl -fsSL "https://github.com/google/fonts/raw/main/ofl/onest/Onest%5Bwght%5D.ttf" -o src/main/assets/font.ttf || rm -f src/main/assets/font.ttf
       - run: gradle assembleDebug
-      - run: gh release create "build-${{ github.run_id }}" build/outputs/apk/debug/*.apk --title "BlobPlayer ${{ github.run_number }}" --target "${{ github.sha }}"
+      - run: gh release create "build-${{ github.run_id }}" --prerelease build/outputs/apk/debug/*.apk --title "BlobPlayer ${{ github.run_number }}" --target "${{ github.sha }}"
         env:
           GH_TOKEN: ${{ github.token }}
