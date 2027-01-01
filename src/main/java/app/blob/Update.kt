@@ -1,10 +1,8 @@
 package app.blob
 
-import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Environment
 import android.os.SystemClock
 import android.provider.Settings as SystemSettings
 import androidx.activity.compose.BackHandler
@@ -37,8 +35,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.*
 import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.math.PI
@@ -73,7 +73,6 @@ object Updater {
     fun launched() { shown = "" }
 
     private fun prefs(c: Context) = c.getSharedPreferences("update", Context.MODE_PRIVATE)
-    private fun manager(c: Context) = c.getSystemService(DownloadManager::class.java)
     fun current(c: Context) = c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: ""
 
     /** manual — по кнопке в настройках: показывает и пропущенную версию */
@@ -91,19 +90,13 @@ object Updater {
                 status = if (result.isSuccess) "Обновлений пока нет" else "Не получилось проверить, нужен интернет"
                 return@launch
             }
-            if (!newer(found.version, current(c))) { status = "У вас последняя версия"; forget(c); return@launch }
+            if (!newer(found.version, current(c))) { status = "У вас последняя версия"; forget(File(c.cacheDir, "update")); return@launch }
             status = "Есть версия ${found.version}"
             if (!manual && (prefs(c).getString("skip", "") == found.version || shown == found.version)) return@launch
             release = found
             error = ""
-            // загрузка могла начаться ещё до перезапуска приложения
-            val id = prefs(c).getLong("id", -1L)
-            val state = if (prefs(c).getString("version", "") == found.version) query(c, id) else null
-            when (state?.first) {
-                DownloadManager.STATUS_SUCCESSFUL -> step = Step.Ready
-                null, DownloadManager.STATUS_FAILED -> step = Step.Offer
-                else -> { step = Step.Loading; watch(c, id) }
-            }
+            // уже скачанное второй раз не качаем
+            step = if (file(c, found.version).length() == found.size) Step.Ready else Step.Offer
             shown = found.version
             visible = true
         }
@@ -136,65 +129,65 @@ object Updater {
         return false
     }
 
-    /** статус, скачано, всего; null — такой загрузки нет */
-    private fun query(c: Context, id: Long): Triple<Int, Long, Long>? {
-        if (id < 0) return null
-        return manager(c).query(DownloadManager.Query().setFilterById(id))?.use {
-            if (!it.moveToFirst()) null else Triple(
-                it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)),
-                it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)),
-                it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)))
-        }
-    }
+    // качаем сами, а не системным «Диспетчером загрузок»: тот может идти мимо VPN и висеть на нуле
+    private fun file(c: Context, version: String) = File(File(c.cacheDir, "update"), "BlobPlayer-$version.apk")
 
     fun download(context: Context) {
         val c = context.applicationContext
         val r = release ?: return
-        forget(c)
-        error = ""
-        runCatching {
-            val id = manager(c).enqueue(DownloadManager.Request(Uri.parse(r.url))
-                .setTitle("Blob Player ${r.version}")
-                .setMimeType(APK)
-                .setDestinationInExternalFilesDir(c, Environment.DIRECTORY_DOWNLOADS, "BlobPlayer-${r.version}.apk"))
-            prefs(c).edit().putLong("id", id).putString("version", r.version).apply()
-            step = Step.Loading
-            watch(c, id)
-        }.onFailure { error = "Не получилось начать загрузку" }
-    }
-
-    private fun watch(c: Context, id: Long) {
         job?.cancel()
-        done = 0; total = release?.size ?: 0; left = -1
+        error = ""; done = 0; total = r.size; left = -1
+        step = Step.Loading
         job = scope.launch {
-            var from = -1L
-            var since = 0L
-            while (true) {
-                val q = withContext(Dispatchers.IO) { query(c, id) }
-                if (q == null) { step = Step.Offer; break } // отменили из шторки уведомлений
-                val (state, got, size) = q
-                done = got.coerceAtLeast(0)
-                if (size > 0) total = size
-                if (from < 0 && got > 0) { from = got; since = SystemClock.elapsedRealtime() }
-                val ms = SystemClock.elapsedRealtime() - since
-                if (from >= 0 && ms > 1500 && got > from) left = ((total - got) * ms / (got - from) / 1000).toInt()
-                if (state == DownloadManager.STATUS_SUCCESSFUL) { step = Step.Ready; visible = true; break }
-                if (state == DownloadManager.STATUS_FAILED) {
-                    forget(c); step = Step.Offer; error = "Загрузка оборвалась, попробуйте ещё раз"; visible = true; break
-                }
-                delay(400)
-            }
+            val result = withContext(Dispatchers.IO) { runCatching { save(r, file(c, r.version)) } }
+            ensureActive() // отменили — ничего не показываем
+            if (result.isSuccess) step = Step.Ready
+            else { step = Step.Offer; error = "Загрузка оборвалась, попробуйте ещё раз" }
+            visible = true
         }
     }
 
-    /** убирает загрузку вместе с файлом */
-    private fun forget(c: Context) {
-        val id = prefs(c).getLong("id", -1L)
-        if (id >= 0) manager(c).remove(id)
-        prefs(c).edit().remove("id").remove("version").apply()
+    private suspend fun save(r: Release, target: File) = coroutineScope {
+        forget(target.parentFile!!)
+        target.parentFile!!.mkdirs()
+        val part = File(target.path + ".part")
+        val http = URL(r.url).openConnection() as HttpURLConnection
+        try {
+            http.connectTimeout = 15000; http.readTimeout = 30000
+            http.setRequestProperty("User-Agent", "BlobPlayer")
+            check(http.responseCode == 200)
+            val since = SystemClock.elapsedRealtime()
+            var got = 0L
+            var told = 0L
+            http.inputStream.use { input ->
+                part.outputStream().use { out ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        ensureActive()
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        out.write(buffer, 0, n)
+                        got += n
+                        val ms = SystemClock.elapsedRealtime() - since
+                        if (ms - told >= 200) {
+                            told = ms
+                            done = got
+                            if (ms > 1500) left = ((total - got) * ms / got / 1000).toInt()
+                        }
+                    }
+                }
+            }
+            check(got == r.size && part.renameTo(target))
+            done = got
+        } finally {
+            http.disconnect()
+            part.delete()
+        }
     }
 
-    fun cancel(c: Context) { job?.cancel(); forget(c.applicationContext); step = Step.Offer }
+    private fun forget(folder: File) { folder.listFiles()?.forEach { it.delete() } }
+
+    fun cancel() { job?.cancel(); step = Step.Offer }
 
     fun skip(c: Context) { prefs(c).edit().putString("skip", release?.version).apply(); visible = false }
 
@@ -205,8 +198,9 @@ object Updater {
                 c.startActivity(Intent(SystemSettings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${c.packageName}")))
                 return
             }
-            val uri = manager(c).getUriForDownloadedFile(prefs(c).getLong("id", -1L))
-            if (uri == null) { step = Step.Offer; return }
+            val apk = release?.let { file(c, it.version) }
+            if (apk == null || !apk.exists()) { step = Step.Offer; return }
+            val uri = FileProvider.getUriForFile(c, "${c.packageName}.update", apk)
             c.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, APK)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
         }.onFailure { error = "Не получилось открыть установщик" }
@@ -270,7 +264,7 @@ private fun Screen(c: Context, r: Release) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.Center) {
                     when (it) {
                         Step.Offer -> { Link("Позже") { Updater.visible = false }; Link("Пропустить версию") { Updater.skip(c) } }
-                        Step.Loading -> Link("Отмена") { Updater.cancel(c) }
+                        Step.Loading -> Link("Отмена") { Updater.cancel() }
                         Step.Ready -> Link("Позже") { Updater.visible = false }
                     }
                 }
